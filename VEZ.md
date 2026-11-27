@@ -7,11 +7,11 @@ passar, liberar, aceitar), que monta o commit em cima da origin/main; nunca à
 mão num ramo de trabalho. Regra completa no AGENTS.md (igual ao CLAUDE.md),
 seções 0, 5 e 6.
 
-agente: ninguem
-desde: 2026-11-16T14:13:50.935Z
-ramo: codex/rh-acesso-20261116
-tarefa: Corrigir revalidacao de acesso travada e permitir nova tentativa segura
-sessao: -
+agente: codex
+desde: 2026-11-27T18:44:42.584Z
+ramo: codex/rh-nuvem-20261127
+tarefa: Investigar anexos e indicador de sincronizacao entre computadores
+sessao: codex:974b0e6f (rh-nuvem-20261127)
 versao_reservada: -
 arquivos_em_uso: -
 passou_por: codex
@@ -26,12 +26,12 @@ alguém, os campos podem estar em "-" enquanto ele trabalha; com a vez livre
 (ninguem), têm de estar todos cheios. "sessao: -" quer dizer que nenhuma
 sessão se registrou ainda: o primeiro `pegar` do mesmo agente a adota.
 
-no_ar: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-ramos: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-feito: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-pela_metade: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-decisoes: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-perguntas_ao_dono: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-nao_fazer: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-testes: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
-dados: não preenchido: a vez foi liberada pelo dono em 2026-11-27; codex parou sem passar
+no_ar: -
+ramos: -
+feito: -
+pela_metade: -
+decisoes: -
+perguntas_ao_dono: -
+nao_fazer: -
+testes: -
+dados: -
