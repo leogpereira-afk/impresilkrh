@@ -9,11 +9,11 @@ seções 0, 5 e 6.
 
 agente: codex
 desde: 2026-11-27T20:37:17.641Z
-ramo: main
-tarefa: Corrigir envio de fotos e anexos e sincronizacao do RH
+ramo: codex/rh-corrigir-20261127
+tarefa: Corrigir fotos, anexos e sincronizacao com protecao entre aparelhos
 sessao: codex:582d0baf (rh-corrigir-20261127)
 versao_reservada: rh-v28
-arquivos_em_uso: src/lib/sync.ts src/lib/blobstore.ts src/lib/copiaAnterior.ts src/pages/ColaboradorFicha.tsx public/sw.js
+arquivos_em_uso: src/lib/sync.ts src/lib/blobstore.ts src/lib/copiaAnterior.ts src/lib/armazemLocal.ts src/lib/auth.ts src/lib/vigiaAcesso.ts src/pages/ColaboradorFicha.tsx src/pages/Documentos.tsx supabase/functions/sync/index.ts public/sw.js
 passou_por: codex
 passou_em: 2026-11-27T18:57:48.590Z
 
