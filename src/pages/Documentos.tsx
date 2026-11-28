@@ -271,8 +271,8 @@ function Repositorio() {
       dataUrl = await buscarArquivoNuvem(`doc:${arq.id}`);
       if (dataUrl) void putBlob(`doc:${arq.id}`, dataUrl); // cacheia local
     } else if (!arq.arquivoNaNuvem) {
-      void enviarArquivoNuvem(`doc:${arq.id}`, dataUrl).then((subiu) => {
-        if (subiu) atualizar(arq.id, { arquivoNaNuvem: true });
+      void enviarArquivoNuvem(`doc:${arq.id}`, dataUrl, true).then(async (subiu) => {
+        if (subiu && dataUrl === await getBlob(`doc:${arq.id}`)) atualizar(arq.id, { arquivoNaNuvem: true });
       });
     }
     return dataUrl;
@@ -288,9 +288,9 @@ function Repositorio() {
     if (!dataUrl) return true;
     const ok = await putBlob(`doc:${id}`, dataUrl);
     if (!ok) { toast("Não foi possível guardar o arquivo (armazenamento indisponível).", "erro"); return false; }
-    atualizar(id, { arquivoEmBlob: true });
+    atualizar(id, { arquivoEmBlob: true, arquivoNaNuvem: false });
     const subiu = await enviarArquivoNuvem(`doc:${id}`, dataUrl);
-    atualizar(id, { arquivoNaNuvem: subiu });
+    if (dataUrl === await getBlob(`doc:${id}`)) atualizar(id, { arquivoNaNuvem: subiu });
     if (!subiu) toast("Arquivo salvo neste computador; sobe para a nuvem quando houver internet.", "info");
     return true;
   };
@@ -300,8 +300,9 @@ function Repositorio() {
     if (!dataUrl) return true;
     const ok = await putBlob(`doc:${rec.id}`, dataUrl);
     if (ok) {
+      atualizar(rec.id, { arquivoEmBlob: true, arquivoNaNuvem: false });
       const subiu = await enviarArquivoNuvem(`doc:${rec.id}`, dataUrl);
-      atualizar(rec.id, { arquivoEmBlob: true, arquivoNaNuvem: subiu });
+      if (dataUrl === await getBlob(`doc:${rec.id}`)) atualizar(rec.id, { arquivoNaNuvem: subiu });
       if (!subiu) toast("Arquivo salvo neste computador; sem internet ele ainda não subiu para a nuvem. Abra-o quando estiver online que ele sobe sozinho.", "info");
       return true;
     }
@@ -509,6 +510,7 @@ function ArquivoCard({
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
             <span>Adicionado em {formatDate(arq.criadoEm)}</span>
+            {arq.arquivoEmBlob && arq.arquivoNaNuvem === false && <span className="text-amber-700">Arquivo pendente na nuvem</span>}
             {temArquivo && arq.arquivoNome && (
               <span className="truncate">
                 {arq.arquivoNome} · {formatarBytes(arq.tamanhoBytes)}

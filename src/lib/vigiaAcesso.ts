@@ -12,19 +12,38 @@ export function criarVigiaAcesso<T>(d: {
   let conectado = false;
   let limpar: (() => void) | undefined;
   const suspender = () => { geracao++; d.suspender(); };
-  const conferir = async () => {
-    suspender();
+  const consultarComPrazo = async (id: string): Promise<T | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        d.consultar(id),
+        new Promise<never>((_, rejeitar) => {
+          timer = setTimeout(() => rejeitar(new Error("A validação de acesso não respondeu.")), 12_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const conferir = async (bloquear = true) => {
+    if (bloquear) suspender();
+    else geracao++;
     const id = usuario, vez = geracao;
     if (!id || !d.podeConferir()) return;
     try {
-      const perfil = await d.consultar(id);
+      const perfil = await consultarComPrazo(id);
       if (vez !== geracao || id !== usuario) return;
-      if (!perfil) { d.revogar(); return; }
+      if (!perfil) { if (!bloquear) suspender(); d.revogar(); return; }
       if (conectado && d.podeConferir()) d.aplicar(perfil);
-    } catch { /* Sem confirmação mantém os alertas ocultos. */ }
+    } catch {
+      // Uma falha da consulta em segundo plano também protege o acesso.
+      if (!bloquear && vez === geracao && id === usuario) suspender();
+    }
   };
   return {
-    conferir, suspender,
+    conferir: () => conferir(),
+    conferirEmSegundoPlano: () => conferir(false),
+    suspender,
     desconectar() { conectado = false; suspender(); },
     usuario(id: string | null) {
       if (id === usuario) { void conferir(); return; }

@@ -260,9 +260,9 @@ function AbaDocumentos({
           // Marca o blob ANTES de enviar à nuvem: fechar a aba no meio de um
           // upload lento deixava o arquivo gravado aqui e o registro dizendo
           // que não tinha anexo.
-          atualizar(rec.id, { arquivoEmBlob: true });
+          atualizar(rec.id, { arquivoEmBlob: true, arquivoNaNuvem: false });
           const subiu = await enviarArquivoNuvem(`doc:${rec.id}`, arquivo.dataUrl);
-          atualizar(rec.id, { arquivoNaNuvem: subiu });
+          if (arquivo.dataUrl === await getBlob(`doc:${rec.id}`)) atualizar(rec.id, { arquivoNaNuvem: subiu });
           if (!subiu) {
             toast("Anexo salvo neste computador; sobe para a nuvem quando houver internet.", "info");
           }

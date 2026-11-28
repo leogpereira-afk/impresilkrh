@@ -8,7 +8,7 @@
 // 100% local (como antes).
 // ============================================================================
 import { NOMES_COLECOES } from "@/data";
-import { obter, definirColecao, obterDinamico, definirColecaoDinamica, receberColecaoDaNuvem, aplicarSemSync, registrarMutacao, registrarPosImport, obterConfig, chavesSujasDaConfig, confirmarChavesEnviadas, aplicarConfigDaNuvem, type RegistroGenerico } from "@/lib/store";
+import { obter, atualizarEm, definirColecao, obterDinamico, definirColecaoDinamica, receberColecaoDaNuvem, aplicarSemSync, registrarMutacao, registrarPosImport, obterConfig, chavesSujasDaConfig, confirmarChavesEnviadas, aplicarConfigDaNuvem, type RegistroGenerico } from "@/lib/store";
 import type { Config } from "@/data/types";
 import { MODO_JWT, tokenAtual } from "@/lib/auth";
 import { FN_SYNC } from "@/lib/supabase";
@@ -16,6 +16,7 @@ import { obterSessao } from "@/lib/session";
 import { chaveLocal, contextoDoUsuario, lerLocal, removerLocal } from "./armazenamentoUsuario";
 import { gravarArmazem, confirmarArmazem, edicaoLocalEmCurso, executarEdicaoLocal, aguardarEdicaoLocal } from "./armazemLocal";
 import { prepararCopiaAnterior } from "./copiaAnterior";
+import { getBlob } from "./blobstore";
 
 // Coleções que o app pode baixar ANTES de alguém entrar. Como o Supabase exige
 // sessão para responder, na prática este pull restrito não roda deslogado
@@ -556,6 +557,7 @@ export async function pull(somenteCadastros = false): Promise<void> {
     if (!(e instanceof SessaoAlterada)) { marcarErro("leitura", e); recalcStatus(); }
   } finally {
     leitura.puxando = false;
+    recalcStatus();
     if (leitura.repetir) { leitura.repetir = false; void pull(somenteCadastros); }
   }
 }
@@ -698,16 +700,68 @@ export function apagarRegistrosNuvem(colecao: string, ids: string[]): void {
 // registro (inflaria a sincronização). Vão para o store de blobs da nuvem (mesmo
 // canal das fotos), com chave própria — assim ficam disponíveis em TODOS os
 // computadores. Localmente são cacheados no IndexedDB. Best-effort: precisa de rede.
-export async function enviarArquivoNuvem(id: string, dataUrl: string): Promise<boolean> {
+const arquivosEmEnvio = new Map<string, { dataUrl: string; somenteSeAusente: boolean; envio: Promise<boolean> }>();
+export async function enviarArquivoNuvem(id: string, dataUrl: string, somenteSeAusente = false): Promise<boolean> {
   if (!syncConfigurado()) return false;
   if (temWindow && !navigator.onLine) return false;
-  try { const r = await chamar("putPhoto", { id, dataUrl }); return !!r?.ok; }
-  catch { return false; }
+  const contexto = contextoDoUsuario();
+  const chave = contexto + ":" + id;
+  while (arquivosEmEnvio.has(chave)) {
+    const anterior = arquivosEmEnvio.get(chave)!;
+    const ok = await anterior.envio;
+    if (contexto !== contextoDoUsuario()) return false;
+    if (anterior.dataUrl === dataUrl && (ok || anterior.somenteSeAusente === somenteSeAusente)) return ok;
+    if (arquivosEmEnvio.get(chave) === anterior) arquivosEmEnvio.delete(chave);
+  }
+  const envio = (async () => {
+    try {
+      const r = await chamar(somenteSeAusente ? "putPhotoSeAusente" : "putPhoto", { id, dataUrl });
+      if (!somenteSeAusente) return !!r?.ok;
+      if (r?.criado === true) return true;
+      if (r?.criado !== false) return false;
+      const existente = await chamar("getPhoto", { id });
+      return existente?.dataUrl === dataUrl;
+    }
+    catch { return false; }
+  })();
+  const atual = { dataUrl, somenteSeAusente, envio };
+  arquivosEmEnvio.set(chave, atual);
+  try { return await envio; }
+  finally { if (arquivosEmEnvio.get(chave) === atual) arquivosEmEnvio.delete(chave); }
 }
 export async function buscarArquivoNuvem(id: string): Promise<string | null> {
   if (!syncConfigurado()) return null;
   try { const r = await chamar("getPhoto", { id }); return (r?.dataUrl as string | null) ?? null; }
   catch { return null; }
+}
+
+let reenviandoAnexos = false;
+/** Retenta documentos que este aparelho guardou antes de uma interrupção. */
+export async function reenviarAnexosPendentes(): Promise<void> {
+  if (reenviandoAnexos || !syncHabilitado() || !navigator.onLine) return;
+  const sessao = obterSessao();
+  if (sessao?.perfil !== "ADMIN_RH" || sessao.conferindoAcesso) return;
+  const contexto = contextoDoUsuario();
+  reenviandoAnexos = true;
+  try {
+    for (const colecao of ["documentos", "repositorio"] as const) {
+      for (const registro of obterDinamico(colecao)) {
+        if (contexto !== contextoDoUsuario() || !syncHabilitado() || !navigator.onLine) return;
+        if (!registro.arquivoEmBlob || registro.arquivoNaNuvem === true) continue;
+        if ([...lerFila(), ...falhasSync()].some(a => mesma(a, { colecao, id: registro.id }))) continue;
+        const chave = `doc:${registro.id}`;
+        const dataUrl = await getBlob(chave);
+        if (!dataUrl || contexto !== contextoDoUsuario()) continue;
+        if (!await enviarArquivoNuvem(chave, dataUrl, true)) continue;
+        if (contexto !== contextoDoUsuario() || dataUrl !== await getBlob(chave)) continue;
+        await executarEdicaoLocal(() => {
+          if (contexto !== contextoDoUsuario() || obterSessao()?.conferindoAcesso) return;
+          const atual = obterDinamico(colecao).find(item => item.id === registro.id);
+          if (atual?.arquivoEmBlob && atual.arquivoNaNuvem !== true) atualizarEm(colecao, registro.id, { arquivoNaNuvem: true });
+        });
+      }
+    }
+  } finally { reenviandoAnexos = false; }
 }
 
 // Apaga TODOS os registros de uma ou mais coleções — LOCAL e na NUVEM. É o
@@ -787,8 +841,8 @@ export function sobrescreverServidor(colecao: string, id: string) {
 export async function testarConexao(): Promise<boolean> {
   if (!syncConfigurado()) return false;
   try {
-    const res = await fetch(FN_SYNC, { method: "POST", headers: { "content-type": "application/json", ...cabecalhoAuth() }, body: JSON.stringify({ action: "ping" }) });
-    return res.ok;
+    const res = await chamar("ping");
+    return !!res?.ok;
   } catch { return false; }
 }
 export async function sincronizarAgora(): Promise<void> {
@@ -905,7 +959,7 @@ if (temWindow) {
   const ciclo = () => {
     if (!ativo()) return;
     void (async () => { for (const nome of lerMassa()) await enviarColecao(nome); })();
-    void trySync();
+    void trySync().then(() => reenviarAnexosPendentes());
     void pull();
     // A config também anda no ciclo: o que ficou sujo sobe (offline, aba
     // fechada cedo) e o que outro aparelho mudou desce — antes só descia ao

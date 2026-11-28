@@ -11,6 +11,7 @@ export function servidorRh({ perfil = "COLABORADOR", pessoa = "ana", rows = [], 
   let handler: (req: Request) => Promise<Response>;
   const escritas: any[] = [];
   const arquivos: any[] = [];
+  const conteudoArquivos = new Map<string, string>();
   const rpcs: any[] = [];
   const admin = {
     /* O `rpc` IMITA O BANCO onde a resposta importa.
@@ -30,9 +31,23 @@ export function servidorRh({ perfil = "COLABORADOR", pessoa = "ana", rows = [], 
     },
     auth: { getUser: async () => ({ data: { user: { id: "auth-ficticio" } }, error: null }) },
     storage: { from: () => ({
-      upload: async (...args: any[]) => { arquivos.push({ acao: "upload", args }); return { error: null }; },
+      upload: async (...args: any[]) => {
+        arquivos.push({ acao: "upload", args });
+        const [id, blob, opcoes] = args;
+        if (!opcoes?.upsert && conteudoArquivos.has(id)) return { error: { message: "Arquivo já existe", status: 409 } };
+        // A reserva simula a inserção atômica do Storage quando não há upsert.
+        if (!opcoes?.upsert) conteudoArquivos.set(id, "");
+        const conteudo = await new Promise<string>((resolve, reject) => {
+          const leitor = new FileReader();
+          leitor.onload = () => resolve(String(leitor.result));
+          leitor.onerror = () => reject(leitor.error);
+          leitor.readAsText(blob);
+        });
+        conteudoArquivos.set(id, conteudo);
+        return { error: null };
+      },
       remove: async (...args: any[]) => { arquivos.push({ acao: "remove", args }); return { error: null }; },
-      download: async () => ({ data: { text: async () => "data:application/pdf;base64,ZmFrZQ==" }, error: null }),
+      download: async (id: string) => ({ data: { text: async () => conteudoArquivos.get(id) ?? "data:application/pdf;base64,ZmFrZQ==" }, error: null }),
     }) },
     from(table: string) {
       const filtros: ((r: any) => boolean)[] = [];

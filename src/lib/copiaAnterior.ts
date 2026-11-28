@@ -1,5 +1,7 @@
 // Preserva o cache sem autoria da versão anterior antes de liberar espaço para
 // os retratos separados por conta. Nenhum registro é enviado ao servidor aqui.
+import { abrirBanco, concluirTransacao } from "./indexedDBSeguro";
+
 type Copia = { id: string; criadaEm: string; valores: Record<string, string> };
 const DB = "impresilk.rh.recuperacao";
 const STORE = "copias";
@@ -19,14 +21,8 @@ function valoresLegados(): Record<string, string> {
 }
 
 function abrir(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    try {
-      const req = indexedDB.open(DB, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(new Error("Não foi possível guardar a cópia anterior deste aparelho. O conteúdo original foi preservado."));
-    } catch { reject(new Error("Armazenamento de recuperação indisponível. O conteúdo original foi preservado.")); }
-  });
+  return abrirBanco(DB, 1, db => db.createObjectStore(STORE, { keyPath: "id" }))
+    .catch(() => { throw new Error("Não foi possível guardar a cópia anterior deste aparelho. O conteúdo original foi preservado."); });
 }
 
 async function copiar(): Promise<void> {
@@ -37,17 +33,13 @@ async function copiar(): Promise<void> {
   try {
     const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const copia: Copia = { id, criadaEm: new Date().toISOString(), valores };
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(copia);
-      tx.oncomplete = () => resolve();
-      tx.onerror = tx.onabort = () => reject(new Error("A cópia anterior não foi concluída. Nenhum conteúdo original foi removido."));
-    });
-    const conferida = await new Promise<Copia>((resolve, reject) => {
-      const req = db.transaction(STORE).objectStore(STORE).get(id);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(new Error("Não foi possível conferir a cópia anterior."));
-    });
+    const gravacao = db.transaction(STORE, "readwrite");
+    gravacao.objectStore(STORE).put(copia);
+    await concluirTransacao(gravacao);
+    const leitura = db.transaction(STORE);
+    const req = leitura.objectStore(STORE).get(id);
+    await concluirTransacao(leitura);
+    const conferida = req.result as Copia | undefined;
     if (JSON.stringify(conferida?.valores) !== JSON.stringify(valores)) throw new Error("A cópia anterior não passou na conferência. O original foi preservado.");
     // Uma aba antiga pode ter editado enquanto a cópia era feita: nesse caso,
     // a edição mais recente permanece no localStorage para a próxima conferência.
@@ -63,11 +55,10 @@ export function prepararCopiaAnterior(): Promise<void> {
 export async function lerCopiaAnterior(): Promise<Record<string, string>> {
   const db = await abrir();
   try {
-    const copias = await new Promise<Copia[]>((resolve, reject) => {
-      const req = db.transaction(STORE).objectStore(STORE).getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(new Error("Não foi possível ler a cópia anterior."));
-    });
+    const leitura = db.transaction(STORE);
+    const req = leitura.objectStore(STORE).getAll();
+    await concluirTransacao(leitura);
+    const copias = req.result as Copia[];
     const valores: Record<string, string> = {};
     for (const copia of copias.sort((a, b) => a.criadaEm.localeCompare(b.criadaEm))) Object.assign(valores, copia.valores);
     return { ...valores, ...valoresLegados() };

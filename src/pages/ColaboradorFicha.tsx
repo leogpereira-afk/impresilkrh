@@ -1469,9 +1469,9 @@ function AbaDocumentos({ colaboradorId, podeEditar, sens, nome, pedido, onConsum
       // meio (PDF de 8 MB em conexão ruim). Marcando só depois, fechar a aba no
       // meio do upload deixava o arquivo no IndexedDB e o registro dizendo que
       // não tinha anexo: blob órfão de um lado, documento mudo do outro.
-      atualizar(rec.id, { arquivoEmBlob: true });
+      atualizar(rec.id, { arquivoEmBlob: true, arquivoNaNuvem: false });
       const subiu = await enviarArquivoNuvem(`doc:${rec.id}`, dataUrl);
-      atualizar(rec.id, { arquivoNaNuvem: subiu });
+      if (dataUrl === await getBlob(`doc:${rec.id}`)) atualizar(rec.id, { arquivoNaNuvem: subiu });
       if (!subiu) toast("Anexo salvo neste computador; sem internet ele ainda não subiu para a nuvem. Abra o documento quando estiver online que ele sobe sozinho.", "info");
       return true;
     }
@@ -1499,8 +1499,8 @@ function AbaDocumentos({ colaboradorId, podeEditar, sens, nome, pedido, onConsum
         if (dataUrl) void putBlob(`doc:${doc.id}`, dataUrl);
       } else if (!doc.arquivoNaNuvem) {
         // Anexo antigo (de antes da nuvem de arquivos): aproveita a abertura para subir.
-        void enviarArquivoNuvem(`doc:${doc.id}`, dataUrl).then((subiu) => {
-          if (subiu) atualizar(doc.id, { arquivoNaNuvem: true });
+        void enviarArquivoNuvem(`doc:${doc.id}`, dataUrl, true).then(async (subiu) => {
+          if (subiu && dataUrl === await getBlob(`doc:${doc.id}`)) atualizar(doc.id, { arquivoNaNuvem: true });
         });
       }
     }
@@ -1559,6 +1559,7 @@ function AbaDocumentos({ colaboradorId, podeEditar, sens, nome, pedido, onConsum
                         {doc.nome} {(doc.arquivoEmBlob || doc.arquivoDataUrl) && <ExternalLink className="h-3 w-3 text-slate-400" />}
                       </span>
                       <span className="text-xs text-slate-400">{doc.categoria} · emitido {formatDate(doc.dataEmissao)}</span>
+                      {doc.arquivoEmBlob && doc.arquivoNaNuvem === false && <span className="block text-xs text-amber-700">Arquivo pendente na nuvem</span>}
                     </span>
                   </button>
                   <div className="flex items-center gap-2">

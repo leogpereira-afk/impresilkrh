@@ -26,6 +26,7 @@
 // exatamente como antes, direto no localStorage.
 
 import { criarDiario, recuperarDiario, hashRecuperacao, type BaseRecuperacao } from "./armazemDiario";
+import { abrirBanco, concluirTransacao, TempoEsgotadoIndexedDB } from "./indexedDBSeguro";
 
 // Os dois espaços de nome que guardam volume: as coleções do RH e a fila/estado
 // do sync (que usa `impresilk.sync`). O PCP, na mesma origem, usa
@@ -77,20 +78,21 @@ async function prepararBases(db: IDBDatabase, valores: Map<string, string>) {
     try {
       // O get e a criação estão na mesma transação: duas abas não substituem
       // a base que a outra acabou de estabelecer.
-      const raw = await new Promise<string>((resolve, reject) => {
-        const tx = db.transaction(STORE, "readwrite"); const os = tx.objectStore(STORE);
-        const req = os.get(chaveBase(chave)); let resultado = "";
-        req.onsuccess = () => {
-          resultado = typeof req.result === "string" ? req.result : JSON.stringify({ hash, valor });
-          if (req.result === undefined) os.put(resultado, chaveBase(chave));
-        };
-        tx.oncomplete = () => resolve(resultado);
-        tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("Base de recuperação indisponível"));
-      });
+      const tx = db.transaction(STORE, "readwrite"); const os = tx.objectStore(STORE);
+      const req = os.get(chaveBase(chave)); let raw = "";
+      req.onsuccess = () => {
+        raw = typeof req.result === "string" ? req.result : JSON.stringify({ hash, valor });
+        if (req.result === undefined) os.put(raw, chaveBase(chave));
+      };
+      await concluirTransacao(tx);
       const base = JSON.parse(raw) as BaseRecuperacao;
       if (typeof base.valor === "string" && typeof base.hash === "string" && await hashRecuperacao(base.valor) === base.hash) bases.set(chave, base);
       else avisarCheio(chave);
-    } catch { /* sem base confirmada, uma nova escrita só aceita retrato completo */ }
+    } catch (e) {
+      // Uma transação travada não deve repetir a espera para cada coleção.
+      if (e instanceof TempoEsgotadoIndexedDB) { avisarCheio(chave); return; }
+      // Sem base confirmada, uma nova escrita só aceita retrato completo.
+    }
   }
 }
 
@@ -173,8 +175,8 @@ async function confirmarEdicao<T>(editar: () => T, notificar: boolean): Promise<
     // memória confirmada até o commit; a tela mantém o editor e o rascunho.
     window.dispatchEvent(new StorageEvent("storage"));
     if (!alteracoes.size) return resultado;
-    await new Promise<void>((resolve, reject) => {
-      const tx = db!.transaction(STORE, "readwrite"); const os = tx.objectStore(STORE);
+    {
+      const tx = db.transaction(STORE, "readwrite"); const os = tx.objectStore(STORE);
       transacaoEdicao = { tx, chaves: new Set(alteracoes.keys()) };
       let restantes = alteracoes.size;
       let divergente = false;
@@ -188,9 +190,8 @@ async function confirmarEdicao<T>(editar: () => T, notificar: boolean): Promise<
           for (const [k, valor] of alteracoes) { if (valor === null) os.delete(k); else os.put(valor, k); }
         };
       }
-      tx.oncomplete = () => resolve();
-      tx.onerror = tx.onabort = () => reject(new Error("Não foi possível confirmar a gravação. Seu rascunho foi mantido; confira e tente novamente."));
-    });
+      await concluirTransacao(tx);
+    }
     transacaoEdicao = null;
     for (const [chave, valor] of alteracoes) {
       if (valor === null) mem!.delete(chave); else mem!.set(chave, valor);
@@ -211,19 +212,9 @@ function temIDB(): boolean {
 }
 
 function abrir(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+  return abrirBanco(DB_NAME, 1, db => {
+    if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+  }).catch(() => null);
 }
 
 function avisarCheio(chave: string, recusada = false) {
@@ -270,7 +261,7 @@ async function gravarLote(): Promise<boolean> {
     }
     try {
       await prepararBases(db, new Map([...lote].flatMap(([chave, entrada]) => entrada.valor === null ? [] : [[chave, entrada.valor] as [string, string]])));
-      await new Promise<void>((resolve, reject) => {
+      {
         const tx = db.transaction(STORE, "readwrite");
         const os = tx.objectStore(STORE);
         for (const [chave, entrada] of lote) {
@@ -281,9 +272,8 @@ async function gravarLote(): Promise<boolean> {
           if (entrada.valor === null) os.delete(chave);
           else os.put(entrada.valor, chave);
         }
-        tx.oncomplete = () => resolve();
-        tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("falha ao gravar"));
-      });
+        await concluirTransacao(tx);
+      }
       for (const [chave, entrada] of lote) {
         // Nem uma confirmação antiga nem outra aba apagam a versão mais nova.
         if (entrada.diario && localStorage.getItem(chaveDiario(chave)) === entrada.diario) localStorage.removeItem(chaveDiario(chave));
@@ -322,7 +312,7 @@ export function prontoArmazem(): Promise<void> {
     const carregado = new Map<string, string>();
     const basesNoDisco = new Map<string, string>();
     try {
-      await new Promise<void>((resolve, reject) => {
+      {
         const tx = db.transaction(STORE, "readonly");
         const os = tx.objectStore(STORE);
         const rc = os.openCursor();
@@ -335,10 +325,10 @@ export function prontoArmazem(): Promise<void> {
               else carregado.set(chave, cur.value);
             }
             cur.continue();
-          } else resolve();
+          }
         };
-        rc.onerror = () => reject(rc.error ?? new Error("falha ao ler"));
-      });
+        await concluirTransacao(tx);
+      }
     } catch {
       db.close();
       avisarCheio(MARCADOR);
@@ -485,7 +475,7 @@ export async function receberArmazem(chave: string, valor: string, podeAplicar: 
   let gravou = false;
   let encontrado: string | null = anterior;
   try {
-    await new Promise<void>((resolve, reject) => {
+    {
       const tx = db.transaction(STORE, "readwrite"); const os = tx.objectStore(STORE);
       const req = os.get(chave);
       req.onsuccess = () => {
@@ -493,9 +483,8 @@ export async function receberArmazem(chave: string, valor: string, podeAplicar: 
         // Compara dentro da transação: uma aba atrasada não desfaz outra escrita.
         if (continuaAtual() && encontrado === anterior) { os.put(valor, chave); gravou = true; }
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("A gravação local não foi concluída. Tente sincronizar novamente."));
-    });
+      await concluirTransacao(tx);
+    }
     if (gravou) await prepararBases(db, new Map([[chave, valor]]));
     if (!continuaAtual()) return false;
     // Se outra aba confirmou primeiro, adota o disco para refazer a mescla.

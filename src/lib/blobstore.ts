@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { chaveLocal, contextoDoUsuario } from "./armazenamentoUsuario";
 import { obterSessao, useSessao } from "./session";
+import { abrirBanco, concluirTransacao } from "./indexedDBSeguro";
 
 const DB_NAME = "impresilk.rh.blobs";
 const STORE = "blobs";
@@ -15,18 +16,13 @@ let dbPromise: Promise<IDBDatabase | null> | null = null;
 function abrir(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
   if (!dbPromise) {
-    dbPromise = new Promise((resolve) => {
-      try {
-        const req = indexedDB.open(DB_NAME, VERSION);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
+    const abertura = abrirBanco(DB_NAME, VERSION, db => {
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    }).catch(() => null);
+    dbPromise = abertura;
+    void abertura.then(db => {
+      if (!db && dbPromise === abertura) dbPromise = null;
+      if (db) db.onversionchange = () => { db.close(); if (dbPromise === abertura) dbPromise = null; };
     });
   }
   return dbPromise;
@@ -38,17 +34,12 @@ export async function putBlob(key: string, dataUrl: string): Promise<boolean> {
   const chave = chaveLocal(key);
   const db = await abrir();
   if (!db) return false;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(dataUrl, chave);
-      tx.oncomplete = () => resolve(contexto === contextoDoUsuario());
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
-    } catch {
-      resolve(false);
-    }
-  });
+  try {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).put(dataUrl, chave);
+    await concluirTransacao(tx);
+    return contexto === contextoDoUsuario();
+  } catch { return false; }
 }
 
 export async function getBlob(key: string): Promise<string | null> {
@@ -56,16 +47,12 @@ export async function getBlob(key: string): Promise<string | null> {
   const chave = chaveLocal(key);
   const db = await abrir();
   if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE, "readonly");
-      const r = tx.objectStore(STORE).get(chave);
-      r.onsuccess = () => resolve(contexto === contextoDoUsuario() ? (r.result as string) ?? null : null);
-      r.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+  try {
+    const tx = db.transaction(STORE, "readonly");
+    const r = tx.objectStore(STORE).get(chave);
+    await concluirTransacao(tx);
+    return contexto === contextoDoUsuario() ? (r.result as string) ?? null : null;
+  } catch { return null; }
 }
 
 export async function delBlob(key: string): Promise<void> {
@@ -74,17 +61,11 @@ export async function delBlob(key: string): Promise<void> {
   const db = await abrir();
   if (!db) return;
   if (contexto !== contextoDoUsuario()) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(chave);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  try {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(chave);
+    await concluirTransacao(tx);
+  } catch { /* a cópia local pode ser retirada em outra tentativa */ }
 }
 
 // Hook reativo: carrega um blob de forma assíncrona. Retorna o data URL ou null.

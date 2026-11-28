@@ -23,3 +23,15 @@ it("falha na cópia mantém o conteúdo original intacto", async () => {
   await expect(copia.prepararCopiaAnterior()).rejects.toThrow();
   expect(localStorage.getItem(chave)).toBe("[]");
 });
+
+it("cópia bloqueada informa falha e preserva o conteúdo anterior", async () => {
+  localStorage.setItem(chave, "[]");
+  vi.stubGlobal("indexedDB", { open: () => new EventTarget() as IDBOpenDBRequest });
+  vi.useFakeTimers();
+  const copia = await import("./copiaAnterior");
+  const resultado = copia.prepararCopiaAnterior().catch((e: Error) => e);
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(await resultado).toBeInstanceOf(Error);
+  expect(localStorage.getItem(chave)).toBe("[]");
+  vi.useRealTimers();
+});

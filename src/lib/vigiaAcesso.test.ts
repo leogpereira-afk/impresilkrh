@@ -7,7 +7,7 @@ function montar() {
   const v = criarVigiaAcesso(d);v.usuario('ficticio');
   return {v,d,sinal:()=>sinal(),status:(ok:boolean)=>status(ok)};
 }
-const tick=async()=>{await Promise.resolve();await Promise.resolve();};
+const tick=async()=>{for(let i=0;i<6;i++)await Promise.resolve();};
 it('sinal de revogação oculta antes da consulta e encerra acesso sem timer',async()=>{
   const x=montar();x.status(true);await tick();expect(x.d.aplicar).toHaveBeenCalledWith('RH');
   let responder!:(s:string|null)=>void;x.d.consultar.mockImplementation(()=>new Promise(r=>{responder=r}));
@@ -33,4 +33,21 @@ it('retorno da rede recria canal, evitando ficar preso após queda breve',async(
  const x=montar();x.status(true);await tick();x.d.aplicar.mockClear();x.v.desconectar();x.v.reconectar();
  expect(x.d.observar).toHaveBeenCalledTimes(2);await tick();expect(x.d.aplicar).not.toHaveBeenCalled();
  x.status(true);await tick();expect(x.d.aplicar).toHaveBeenCalledWith('RH');
+});
+it('consulta periódica mantém o formulário aberto e uma revogação ainda interrompe o acesso',async()=>{
+ const x=montar();x.status(true);await tick();x.d.suspender.mockClear();
+ let responder!:(s:string|null)=>void;
+ x.d.consultar.mockImplementation(()=>new Promise(r=>{responder=r}));
+ const leitura=x.v.conferirEmSegundoPlano();
+ const responderAntigo=responder;
+ expect(x.d.suspender).not.toHaveBeenCalled();
+ x.sinal();expect(x.d.suspender).toHaveBeenCalledOnce();
+ responder(null);responderAntigo('RH');await leitura;await tick();
+ expect(x.d.revogar).toHaveBeenCalled();
+});
+it('a consulta periódica suspende o acesso quando não consegue confirmar o perfil',async()=>{
+ const x=montar();x.status(true);await tick();x.d.suspender.mockClear();
+ x.d.consultar.mockRejectedValueOnce(Error('offline'));
+ await x.v.conferirEmSegundoPlano();
+ expect(x.d.suspender).toHaveBeenCalledOnce();
 });

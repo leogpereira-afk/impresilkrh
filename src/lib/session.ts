@@ -166,7 +166,7 @@ if (temWindow) {
     if (antes && !atual) { emit(); avisarSaida(); } // estava logado e expirou
   };
   window.addEventListener("storage", (e) => {
-    if (e.key === SESSAO_KEY || e.key === null) { cache = undefined; emit(); if (!ler()) avisarSaida(); }
+    if (e.key === SESSAO_KEY || (e.key === null && e.storageArea === localStorage)) { cache = undefined; emit(); if (!ler()) avisarSaida(); }
   });
   window.addEventListener("focus", conferir);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") conferir(); });

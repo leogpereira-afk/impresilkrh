@@ -93,15 +93,15 @@ if (temWindow && supabase) {
   window.addEventListener("impresilk:autenticado", () => { if (sessaoAtual) void vigia.conferir(); });
   window.addEventListener("offline", () => { vigia.desconectar(); cadastros.desconectar(); });
   window.addEventListener("online", () => { vigia.reconectar(); cadastros.reconectar(); });
-  window.addEventListener("focus", () => { void vigia.conferir(); });
+  window.addEventListener("focus", () => { void vigia.conferirEmSegundoPlano(); });
   window.addEventListener("storage", e => {
-    if (e.key === "impresilk.rh.v1:sessao" || e.key === null) void vigia.conferir();
+    if (e.key === "impresilk.rh.v1:sessao" || (e.key === null && e.storageArea === localStorage)) void vigia.conferir();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") vigia.suspender(); else void vigia.conferir();
   });
   // Recuperação auxiliar; a revogação normal chega pelo canal, sem esperar o timer.
-  setInterval(() => { if (obterSessao() && navigator.onLine && document.visibilityState !== "hidden") void vigia.conferir(); }, 60_000);
+  setInterval(() => { if (obterSessao() && navigator.onLine && document.visibilityState !== "hidden") void vigia.conferirEmSegundoPlano(); }, 60_000);
 }
 
 // Token guardado, se ainda válido (o supabase-js já cuida do refresh sozinho).
@@ -111,7 +111,15 @@ export function tokenAtual(): string | null {
 
 async function perfilDoUsuario(userId: string): Promise<Sessao | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase.from("perfis").select("perfil, colaborador_id, ativo").eq("user_id", userId).maybeSingle();
+  const controle = new AbortController();
+  const timer = setTimeout(() => controle.abort(), 10_000);
+  let resultado;
+  try {
+    resultado = await supabase.from("perfis").select("perfil, colaborador_id, ativo").eq("user_id", userId).abortSignal(controle.signal).maybeSingle();
+  } finally {
+    clearTimeout(timer);
+  }
+  const { data, error } = resultado;
   if (error) throw new ErroAuth("indisponivel", "Não foi possível conferir seu acesso. Tente novamente.");
   if (!data || data.ativo === false || !["ADMIN_RH", "GESTOR", "COLABORADOR"].includes(data.perfil) || !data.colaborador_id) return null;
   return { perfil: data.perfil as Perfil, colaboradorId: data.colaborador_id };

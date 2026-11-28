@@ -533,7 +533,7 @@ Deno.serve(async (req) => {
     ? `${sessao.auth_id}:${body.mutationId}` : null;
 
   try {
-    if (sessao.perfil === "GESTOR" && ["list", "upsert", "delete", "getPhoto", "putPhoto"].includes(action)) {
+    if (sessao.perfil === "GESTOR" && ["list", "upsert", "delete", "getPhoto", "putPhoto", "putPhotoSeAusente"].includes(action)) {
       const pessoas: any[] = [];
       for (let inicio = 0; ; inicio += 500) {
         const { data, error } = await admin.from("registros").select("id, registro").eq("colecao", "colaboradores").eq("apagado", false).order("id").range(inicio, inicio + 499);
@@ -1226,7 +1226,8 @@ Deno.serve(async (req) => {
       }
 
       // ---- fotos / anexos (bucket "arquivos", conteúdo = data URL cru, igual ao Blobs) ----
-      case "putPhoto": {
+      case "putPhoto":
+      case "putPhotoSeAusente": {
         const id = String(body.id ?? "");
         if (!id || !body.dataUrl) return json({ erro: "id e dataUrl obrigatórios." }, 400);
         if (!await autorizarArquivo(id, true)) return json({ erro: "Sem permissão para enviar este arquivo." }, 403);
@@ -1235,9 +1236,13 @@ Deno.serve(async (req) => {
         const base64 = arquivo.slice(arquivo.indexOf(",") + 1).replace(/\s/g, "");
         const bytes = Math.floor(base64.length * 3 / 4) - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
         if (bytes > 10 * 1024 * 1024 || base64.length % 4 !== 0 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(base64)) return json({ erro: "Arquivo inválido ou maior que 10 MB." }, 400);
-        const { error } = await admin.storage.from("arquivos").upload(id, new Blob([String(body.dataUrl)], { type: "text/plain" }), { upsert: true });
-        if (error) throw new Error(error.message);
-        return json({ ok: true });
+        const somenteSeAusente = action === "putPhotoSeAusente";
+        const { error } = await admin.storage.from("arquivos").upload(id, new Blob([String(body.dataUrl)], { type: "text/plain" }), { upsert: !somenteSeAusente });
+        if (error) {
+          if (somenteSeAusente && (error.status === 409 || error.statusCode === "409" || error.statusCode === "Duplicate")) return json({ ok: true, criado: false });
+          throw new Error(error.message);
+        }
+        return json(somenteSeAusente ? { ok: true, criado: true } : { ok: true });
       }
       case "getPhoto": {
         const id = String(body.id ?? "");
