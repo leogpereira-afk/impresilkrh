@@ -73,5 +73,9 @@ it("seleciona à esquerda, edita data e conserva referências a arquivos após r
   await preencher('input[type="date"]', "2026-10-20"); await clicar("Salvar ação");
   expect(obter("endomarketing")[0]).toMatchObject({ data: "2026-10-20", anexos: a.anexos });
   await act(async () => root.render(<MemoryRouter><div /></MemoryRouter>)); await montar();
+  const todos = [...el.querySelectorAll("label")].find(l => l.textContent?.includes("Todos os meses"))?.querySelector("input");
+  expect(todos).toBeTruthy();
+  await act(async () => todos!.click());
+  await act(async () => (el.querySelector('[aria-label="Selecionar ação: Ação lateral fictícia"]') as HTMLButtonElement).click());
   expect(el.textContent).toContain("arte.pdf");
 });
