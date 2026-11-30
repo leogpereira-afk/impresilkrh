@@ -77,11 +77,12 @@ it("preserva pendente o arquivo local quando a nuvem possui outra versão", asyn
   const armazem = await import("./armazemLocal"); await armazem.prontoArmazem();
   (await import("./session")).entrar("ADMIN_RH", "conta-ficticia");
   const dados = await import("./store");
-  dados.definirColecaoDinamica("documentos", [{ id: "doc-ficticio", nome: "Documento", arquivoEmBlob: true, arquivoNaNuvem: false }]);
+  dados.definirColecaoDinamica("repositorio", [{ id: "doc-ficticio", arquivoVersao: "versao-ficticia", nome: "Documento", arquivoEmBlob: true, arquivoNaNuvem: false }]);
   await armazem.confirmarArmazem();
   const blobs = await import("./blobstore");
   const local = "data:application/pdf;base64,YQ==", nuvem = "data:application/pdf;base64,Yg==";
-  await blobs.putBlob("doc:doc-ficticio", local);
+  await blobs.putBlob("doc:doc-ficticio", nuvem); // cache da versão anterior
+  await blobs.putBlob("doc:doc-ficticio:versao-ficticia", local);
   const acoes: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (_url, op) => {
     const corpo = JSON.parse(String(op?.body)); acoes.push(corpo.action);
@@ -94,8 +95,8 @@ it("preserva pendente o arquivo local quando a nuvem possui outra versão", asyn
   await sync.reenviarAnexosPendentes();
   expect(acoes.filter(acao => acao === "putPhotoSeAusente" || acao === "getPhoto")).toEqual(["putPhotoSeAusente", "getPhoto"]);
   expect(acoes).not.toContain("putPhoto");
-  expect(dados.obterDinamico("documentos")[0].arquivoNaNuvem).toBe(false);
-  expect(await blobs.getBlob("doc:doc-ficticio")).toBe(local);
+  expect(dados.obterDinamico("repositorio")[0]).toMatchObject({ arquivoNaNuvem: false, arquivoPendencia: "conflito" });
+  expect(await blobs.getBlob("doc:doc-ficticio:versao-ficticia")).toBe(local);
 });
 
 it("confirma o envio que chegou à nuvem antes de uma resposta perdida", async () => {
@@ -117,4 +118,14 @@ it("confirma o envio que chegou à nuvem antes de uma resposta perdida", async (
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   await sync.reenviarAnexosPendentes();
   expect(dados.obterDinamico("documentos")[0].arquivoNaNuvem).toBe(true);
+});
+
+it("distingue arquivo recusado de uma interrupção de rede sem marcar o envio como concluído", async () => {
+  const { enviarArquivoComResultado } = await import("./sync");
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const arquivo = "data:application/pdf;base64,YQ==";
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ erro: "Arquivo recusado" }), { status: 400 })));
+  expect(await enviarArquivoComResultado("doc:ficticio", arquivo)).toBe("recusado");
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Sem rede"); }));
+  expect(await enviarArquivoComResultado("doc:ficticio", arquivo)).toBe("pendente");
 });

@@ -15,9 +15,12 @@ import { Campo, Input, Select } from "@/components/ui/form";
 import { EmptyState } from "@/components/ui/misc";
 import { RichContent } from "@/components/ui/rich";
 import { useToast } from "@/components/ui/toast";
-import { useColecao } from "@/lib/store";
+import { obter, useColecao } from "@/lib/store";
 import { putBlob, getBlob, delBlob } from "@/lib/blobstore";
-import { enviarArquivoNuvem, buscarArquivoNuvem } from "@/lib/sync";
+import { enviarArquivoComResultado, buscarArquivoNuvem } from "@/lib/sync";
+import { chaveAnexoLocal, versaoAnexo } from "@/lib/versaoAnexo";
+import { executarEdicaoLocal } from "@/lib/armazemLocal";
+import { contextoDoUsuario } from "@/lib/armazenamentoUsuario";
 import { useSessao } from "@/lib/session";
 import { ehRH } from "@/lib/rbac";
 import { formatDate } from "@/lib/format";
@@ -261,59 +264,77 @@ function Repositorio() {
     [porCategoria],
   );
 
-  // Resolve o conteúdo do arquivo: IndexedDB (novos), nuvem (outros PCs) ou
-  // data URL inline (legado). Aproveita para curar: arquivo local que ainda não
-  // está na nuvem sobe na primeira abertura.
   const resolver = async (arq: ArquivoRepositorio): Promise<string | null> => {
     if (!arq.arquivoEmBlob) return arq.arquivoDataUrl ?? null;
-    let dataUrl = await getBlob(`doc:${arq.id}`);
+    const contexto = contextoDoUsuario();
+    const chave = chaveAnexoLocal(arq.id, arq.arquivoVersao);
+    const local = await getBlob(chave);
+    if (contexto !== contextoDoUsuario()) return null;
+    // Um anexo pendente pertence ao computador em que foi gravado.
+    if (arq.arquivoNaNuvem === false || (arq.arquivoNaNuvem == null && local)) return local;
+    if (arq.arquivoVersao && local) return local;
+    if (!navigator.onLine) return local;
+    const remoto = await buscarArquivoNuvem(`doc:${arq.id}`);
+    if (contexto !== contextoDoUsuario()) return null;
+    if (!remoto) {
+      if (local) toast("A nuvem está indisponível. Abrindo a cópia deste computador.", "info");
+      return local;
+    }
+    if (arq.arquivoVersao && await versaoAnexo(remoto) !== arq.arquivoVersao) return null;
+    if (contexto !== contextoDoUsuario()) return null;
+    await putBlob(chave, remoto);
+    return contexto === contextoDoUsuario() ? remoto : null;
+  };
+
+  const gravarArquivo = async (meta: Partial<ArquivoRepositorio>, dataUrl: string | null, existente?: string) => {
+    const contexto = contextoDoUsuario();
+    const gravar = (operacao: () => void) => executarEdicaoLocal(() => {
+      if (contexto !== contextoDoUsuario()) throw new Error("A sessão mudou. Abra o documento novamente.");
+      operacao();
+    });
     if (!dataUrl) {
-      dataUrl = await buscarArquivoNuvem(`doc:${arq.id}`);
-      if (dataUrl) void putBlob(`doc:${arq.id}`, dataUrl); // cacheia local
-    } else if (!arq.arquivoNaNuvem) {
-      void enviarArquivoNuvem(`doc:${arq.id}`, dataUrl, true).then(async (subiu) => {
-        if (subiu && dataUrl === await getBlob(`doc:${arq.id}`)) atualizar(arq.id, { arquivoNaNuvem: true });
+      await gravar(() => {
+        if (existente) atualizar(existente, meta);
+        else criar({ ...meta, arquivoDataUrl: null, arquivoEmBlob: false });
       });
+      return true;
     }
-    return dataUrl;
-  };
-
-  // Adiciona ao repositório: metadados no localStorage, conteúdo no IndexedDB
-  // e na nuvem (disponível em todos os computadores).
-  // Retorna true se gravou (ou não havia anexo); false se o arquivo não coube.
-  // Correção de um registro existente. O anexo só é tocado quando veio arquivo
-  // novo — trocar a categoria não pode apagar o PDF que já estava lá.
-  const atualizarArquivo = async (id: string, meta: Partial<ArquivoRepositorio>, dataUrl: string | null): Promise<boolean> => {
-    atualizar(id, meta);
-    if (!dataUrl) return true;
-    const ok = await putBlob(`doc:${id}`, dataUrl);
-    if (!ok) { toast("Não foi possível guardar o arquivo (armazenamento indisponível).", "erro"); return false; }
-    atualizar(id, { arquivoEmBlob: true, arquivoNaNuvem: false });
-    const subiu = await enviarArquivoNuvem(`doc:${id}`, dataUrl);
-    if (dataUrl === await getBlob(`doc:${id}`)) atualizar(id, { arquivoNaNuvem: subiu });
-    if (!subiu) toast("Arquivo salvo neste computador; sobe para a nuvem quando houver internet.", "info");
+    const id = existente ?? `repositorio-${crypto.randomUUID()}`;
+    const versao = await versaoAnexo(dataUrl);
+    if (contexto !== contextoDoUsuario()) return false;
+    const chave = chaveAnexoLocal(id, versao);
+    const anterior = obter("repositorio").find(item => item.id === id);
+    const ok = await putBlob(chave, dataUrl);
+    if (contexto !== contextoDoUsuario()) return false;
+    if (!ok) {
+      if (!existente && dataUrl.length < 1_200_000) {
+        await gravar(() => criar({ ...meta, id, arquivoDataUrl: dataUrl, arquivoEmBlob: false }));
+        return true;
+      }
+      toast("Não foi possível guardar o arquivo (armazenamento indisponível).", "erro");
+      return false;
+    }
+    const dados = { ...meta, arquivoVersao: versao, arquivoDataUrl: null, arquivoEmBlob: true, arquivoNaNuvem: false, arquivoPendencia: null };
+    await gravar(() => {
+      if (existente) {
+        const atual = obter("repositorio").find(item => item.id === id);
+        if (!atual || atual.arquivoVersao !== anterior?.arquivoVersao) throw new Error("O documento mudou. Abra a versão atual antes de substituir o arquivo.");
+        atualizar(id, dados);
+      } else criar({ ...dados, id });
+    });
+    if (contexto !== contextoDoUsuario()) return false;
+    if (anterior?.arquivoEmBlob && anterior.arquivoVersao !== versao) {
+      void delBlob(chaveAnexoLocal(id, anterior.arquivoVersao));
+    }
+    const resultado = await enviarArquivoComResultado(`doc:${id}`, dataUrl);
+    if (contexto !== contextoDoUsuario()) return false;
+    if (resultado !== "pendente") await gravar(() => {
+      const atual = obter("repositorio").find(item => item.id === id);
+      if (atual?.arquivoVersao !== versao || atual.arquivoNaNuvem) return;
+      if (resultado === "enviado") atualizar(id, { arquivoNaNuvem: true, arquivoPendencia: null });
+      else atualizar(id, { arquivoPendencia: resultado });
+    });
     return true;
-  };
-
-  const adicionar = async (meta: Partial<ArquivoRepositorio>, dataUrl: string | null): Promise<boolean> => {
-    const rec = criar({ ...meta, arquivoDataUrl: null, arquivoEmBlob: false });
-    if (!dataUrl) return true;
-    const ok = await putBlob(`doc:${rec.id}`, dataUrl);
-    if (ok) {
-      atualizar(rec.id, { arquivoEmBlob: true, arquivoNaNuvem: false });
-      const subiu = await enviarArquivoNuvem(`doc:${rec.id}`, dataUrl);
-      if (dataUrl === await getBlob(`doc:${rec.id}`)) atualizar(rec.id, { arquivoNaNuvem: subiu });
-      if (!subiu) toast("Arquivo salvo neste computador; sem internet ele ainda não subiu para a nuvem. Abra-o quando estiver online que ele sobe sozinho.", "info");
-      return true;
-    }
-    if (dataUrl.length < 1_200_000) {
-      atualizar(rec.id, { arquivoDataUrl: dataUrl }); // fallback só p/ arquivos pequenos
-      return true;
-    }
-    // Arquivo grande e sem armazenamento: remove o registro órfão (sem anexo) e avisa.
-    remover(rec.id);
-    toast("Não foi possível guardar o arquivo (armazenamento indisponível). Tente um arquivo menor.", "erro");
-    return false;
   };
 
   const abrir = async (arq: ArquivoRepositorio) => {
@@ -323,7 +344,7 @@ function Repositorio() {
   const baixarArquivo = async (arq: ArquivoRepositorio) => {
     const dataUrl = await resolver(arq);
     if (!dataUrl) {
-      toast("Este documento não possui arquivo anexado.", "info");
+      toast("Arquivo indisponível neste computador. Confira a sincronização no computador de origem.", "info");
       return;
     }
     baixar(dataUrl, arq.arquivoNome ?? arq.nome);
@@ -331,7 +352,7 @@ function Repositorio() {
 
   const confirmarExclusao = async () => {
     if (!excluir) return;
-    if (excluir.arquivoEmBlob) await delBlob(`doc:${excluir.id}`); // remove o blob antes do metadado (evita órfão)
+    if (excluir.arquivoEmBlob) await delBlob(chaveAnexoLocal(excluir.id, excluir.arquivoVersao)); // remove o blob antes do metadado (evita órfão)
     remover(excluir.id);
     toast("Documento removido do repositório.");
     setExcluir(null);
@@ -455,8 +476,8 @@ function Repositorio() {
           aberto={novo || !!editar}
           registro={editar}
           onFechar={() => { setNovo(false); setEditar(null); }}
-          onCriar={adicionar}
-          onSalvar={atualizarArquivo}
+          onCriar={gravarArquivo}
+          onSalvar={(id, meta, dataUrl) => gravarArquivo(meta, dataUrl, id)}
         />
       )}
       <ConfirmDialog
@@ -510,7 +531,11 @@ function ArquivoCard({
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
             <span>Adicionado em {formatDate(arq.criadoEm)}</span>
-            {arq.arquivoEmBlob && arq.arquivoNaNuvem === false && <span className="text-amber-700">Arquivo pendente na nuvem</span>}
+            {arq.arquivoEmBlob && arq.arquivoNaNuvem === false && <span className="text-amber-700">{arq.arquivoPendencia === "conflito"
+              ? "Há outra versão na nuvem. Confira a cópia no computador de origem antes de substituir o anexo."
+              : arq.arquivoPendencia === "recusado"
+                ? "Envio recusado. Confira o formato do arquivo e a permissão de envio."
+                : "Arquivo pendente na nuvem. O envio será tentado pelo computador de origem."}</span>}
             {temArquivo && arq.arquivoNome && (
               <span className="truncate">
                 {arq.arquivoNome} · {formatarBytes(arq.tamanhoBytes)}
@@ -555,6 +580,14 @@ function ArquivoCard({
   );
 }
 
+const MIME_POR_EXTENSAO: Record<string, string> = {
+  pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+  doc: "application/msword", xls: "application/vnd.ms-excel", ppt: "application/vnd.ms-powerpoint",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+
 function NovoArquivoModal({
   aberto,
   registro,
@@ -585,6 +618,11 @@ function NovoArquivoModal({
       toast("Arquivo acima de 10 MB. Escolha um arquivo menor.", "erro");
       return;
     }
+    const tipo = f.type || MIME_POR_EXTENSAO[f.name.split(".").pop()?.toLowerCase() ?? ""];
+    if (!f.size || !/^(application\/(pdf|msword|vnd\.[a-zA-Z0-9.+-]+)|image\/(jpeg|png|webp))$/.test(tipo ?? "")) {
+      toast("Selecione um PDF, documento do Office ou imagem JPG, PNG ou WebP com conteúdo.", "erro");
+      return;
+    }
     setLendo(true);
     const reader = new FileReader();
     reader.onload = () => {
@@ -595,7 +633,7 @@ function NovoArquivoModal({
       setLendo(false);
       toast("Não foi possível ler o arquivo. Tente novamente.", "erro");
     };
-    reader.readAsDataURL(f);
+    reader.readAsDataURL(f.type ? f : f.slice(0, f.size, tipo));
   };
 
   const salvar = async () => {
@@ -614,8 +652,11 @@ function NovoArquivoModal({
       const ok = registro && onSalvar
         ? await onSalvar(registro.id, dados, arquivo?.dataUrl ?? null)
         : await onCriar({ ...dados, arquivoNome: arquivo?.nome ?? null, tamanhoBytes: arquivo?.tamanho ?? null, criadoEm: new Date().toISOString() }, arquivo?.dataUrl ?? null);
-      if (ok) toast(registro ? "Documento atualizado." : "Documento adicionado ao repositório.");
+      if (!ok) return;
+      toast(registro ? "Documento atualizado." : "Documento adicionado ao repositório.");
       onFechar();
+    } catch (erro) {
+      toast(erro instanceof Error ? erro.message : "Não foi possível salvar o documento.", "erro");
     } finally {
       setSalvando(false);
     }
@@ -633,7 +674,7 @@ function NovoArquivoModal({
             Cancelar
           </button>
           <button className="btn-primary" onClick={salvar} disabled={salvando || lendo}>
-            {salvando ? "Adicionando…" : "Adicionar"}
+            {salvando ? "Salvando…" : registro ? "Salvar alterações" : "Adicionar"}
           </button>
         </>
       }
@@ -666,6 +707,7 @@ function NovoArquivoModal({
           <input
             ref={fileRef}
             type="file"
+            accept={Object.keys(MIME_POR_EXTENSAO).map(ext => "." + ext).join(",")}
             className="hidden"
             onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.target.value = ""; }}
           />

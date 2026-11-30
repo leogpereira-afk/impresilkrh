@@ -17,6 +17,7 @@ import { chaveLocal, contextoDoUsuario, lerLocal, removerLocal } from "./armazen
 import { gravarArmazem, confirmarArmazem, edicaoLocalEmCurso, executarEdicaoLocal, aguardarEdicaoLocal } from "./armazemLocal";
 import { prepararCopiaAnterior } from "./copiaAnterior";
 import { getBlob } from "./blobstore";
+import { chaveAnexoLocal } from "./versaoAnexo";
 
 // Coleções que o app pode baixar ANTES de alguém entrar. Como o Supabase exige
 // sessão para responder, na prática este pull restrito não roda deslogado
@@ -700,34 +701,42 @@ export function apagarRegistrosNuvem(colecao: string, ids: string[]): void {
 // registro (inflaria a sincronização). Vão para o store de blobs da nuvem (mesmo
 // canal das fotos), com chave própria — assim ficam disponíveis em TODOS os
 // computadores. Localmente são cacheados no IndexedDB. Best-effort: precisa de rede.
-const arquivosEmEnvio = new Map<string, { dataUrl: string; somenteSeAusente: boolean; envio: Promise<boolean> }>();
-export async function enviarArquivoNuvem(id: string, dataUrl: string, somenteSeAusente = false): Promise<boolean> {
-  if (!syncConfigurado()) return false;
-  if (temWindow && !navigator.onLine) return false;
+type ResultadoEnvio = "enviado" | "pendente" | "conflito" | "recusado";
+const arquivosEmEnvio = new Map<string, { dataUrl: string; somenteSeAusente: boolean; envio: Promise<ResultadoEnvio> }>();
+export async function enviarArquivoComResultado(id: string, dataUrl: string, somenteSeAusente = false): Promise<ResultadoEnvio> {
+  if (!syncConfigurado()) return "pendente";
+  if (temWindow && !navigator.onLine) return "pendente";
   const contexto = contextoDoUsuario();
   const chave = contexto + ":" + id;
   while (arquivosEmEnvio.has(chave)) {
     const anterior = arquivosEmEnvio.get(chave)!;
-    const ok = await anterior.envio;
-    if (contexto !== contextoDoUsuario()) return false;
-    if (anterior.dataUrl === dataUrl && (ok || anterior.somenteSeAusente === somenteSeAusente)) return ok;
+    const resultado = await anterior.envio;
+    if (contexto !== contextoDoUsuario()) return "pendente";
+    if (anterior.dataUrl === dataUrl && (resultado === "enviado" || anterior.somenteSeAusente === somenteSeAusente)) return resultado;
     if (arquivosEmEnvio.get(chave) === anterior) arquivosEmEnvio.delete(chave);
   }
-  const envio = (async () => {
+  const envio = (async (): Promise<ResultadoEnvio> => {
     try {
       const r = await chamar(somenteSeAusente ? "putPhotoSeAusente" : "putPhoto", { id, dataUrl });
-      if (!somenteSeAusente) return !!r?.ok;
-      if (r?.criado === true) return true;
-      if (r?.criado !== false) return false;
+      if (!somenteSeAusente) return r?.ok ? "enviado" : "pendente";
+      if (r?.criado === true) return "enviado";
+      if (r?.criado !== false) return "pendente";
       const existente = await chamar("getPhoto", { id });
-      return existente?.dataUrl === dataUrl;
+      if (!existente?.dataUrl) return "pendente";
+      return existente.dataUrl === dataUrl ? "enviado" : "conflito";
     }
-    catch { return false; }
+    catch (erro) {
+      if (erro instanceof ErroHttp && [400, 403, 413, 415, 422].includes(erro.status)) return "recusado";
+      return "pendente";
+    }
   })();
   const atual = { dataUrl, somenteSeAusente, envio };
   arquivosEmEnvio.set(chave, atual);
   try { return await envio; }
   finally { if (arquivosEmEnvio.get(chave) === atual) arquivosEmEnvio.delete(chave); }
+}
+export async function enviarArquivoNuvem(id: string, dataUrl: string, somenteSeAusente = false): Promise<boolean> {
+  return await enviarArquivoComResultado(id, dataUrl, somenteSeAusente) === "enviado";
 }
 export async function buscarArquivoNuvem(id: string): Promise<string | null> {
   if (!syncConfigurado()) return null;
@@ -750,14 +759,20 @@ export async function reenviarAnexosPendentes(): Promise<void> {
         if (!registro.arquivoEmBlob || registro.arquivoNaNuvem === true) continue;
         if ([...lerFila(), ...falhasSync()].some(a => mesma(a, { colecao, id: registro.id }))) continue;
         const chave = `doc:${registro.id}`;
-        const dataUrl = await getBlob(chave);
+        const chaveLocalAnexo = chaveAnexoLocal(registro.id, registro.arquivoVersao);
+        const dataUrl = await getBlob(chaveLocalAnexo);
         if (!dataUrl || contexto !== contextoDoUsuario()) continue;
-        if (!await enviarArquivoNuvem(chave, dataUrl, true)) continue;
-        if (contexto !== contextoDoUsuario() || dataUrl !== await getBlob(chave)) continue;
+        const resultado = await enviarArquivoComResultado(chave, dataUrl, true);
+        if (resultado === "pendente" || (colecao !== "repositorio" && resultado !== "enviado")) continue;
+        if (contexto !== contextoDoUsuario() || dataUrl !== await getBlob(chaveLocalAnexo)) continue;
         await executarEdicaoLocal(() => {
           if (contexto !== contextoDoUsuario() || obterSessao()?.conferindoAcesso) return;
           const atual = obterDinamico(colecao).find(item => item.id === registro.id);
-          if (atual?.arquivoEmBlob && atual.arquivoNaNuvem !== true) atualizarEm(colecao, registro.id, { arquivoNaNuvem: true });
+          if (!atual?.arquivoEmBlob || atual.arquivoVersao !== registro.arquivoVersao || atual.arquivoNaNuvem === true) return;
+          if (resultado === "enviado") atualizarEm(colecao, registro.id, { arquivoNaNuvem: true });
+          else if (colecao === "repositorio" && atual.arquivoPendencia !== resultado) {
+            atualizarEm("repositorio", registro.id, { arquivoPendencia: resultado });
+          }
         });
       }
     }

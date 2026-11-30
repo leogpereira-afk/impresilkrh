@@ -26,10 +26,8 @@ import {
   EFEITOS_ELOGIO, AVISO_NAO_E_PUNICAO,
 } from "@/lib/constants";
 import { bloqueio } from "@/lib/feedbackCadencia";
-import { HOJE } from "@/data/_gen";
 import type { Colaborador, Treinamento } from "@/data/types";
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
 const diaData = (data?: string | null) => (data ? formatDate(`${String(data).slice(0, 10)}T12:00:00`) : "—");
 const primeiroNome = (nome: string) => nome.split(" ")[0];
 
@@ -614,7 +612,7 @@ function NovoTreinamentoModal({
   const [status, setStatus] = useState<string>(registro?.status ?? STATUS_TREINAMENTO[0]);
   const [progresso, setProgresso] = useState(registro?.progresso ?? 0);
   // .slice(0,10): registro antigo pode ter timestamp e o input date fica vazio.
-  const [prazo, setPrazo] = useState((registro?.prazo ?? iso(HOJE)).slice(0, 10));
+  const [prazo, setPrazo] = useState(() => registro?.prazo?.slice(0, 10) ?? diaLocalISO());
   const [descricao, setDescricao] = useState(registro?.descricao ?? "");
 
   const salvar = () => {

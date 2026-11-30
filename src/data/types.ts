@@ -774,6 +774,8 @@ export interface ArquivoRepositorio {
   arquivoDataUrl?: string | null; // legado inline
   arquivoEmBlob?: boolean; // true => conteúdo no IndexedDB sob "doc:<id>"
   arquivoNaNuvem?: boolean; // true => cópia confirmada no blob da nuvem (disponível em todos os PCs)
+  arquivoVersao?: string; // SHA-256 do conteúdo usado para identificar a cópia local
+  arquivoPendencia?: "conflito" | "recusado" | null;
   tamanhoBytes?: number | null;
   criadoEm: string;
 }

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Cloud, CloudOff, RefreshCw, Check, AlertTriangle, Loader2, Download, Upload,
+  Cloud, CloudOff, RefreshCw, Check, AlertTriangle, Loader2,
   Send, Power, ShieldAlert, PlugZap, Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { exportarDados, importarDados } from "@/lib/store";
+import { DadosControls } from "./dados-controls";
 import {
   statusSync, assinarSync, syncHabilitado, syncConfigurado, pendentesSync,
   conflitosSync, ligarSync, desligarSync, testarConexao, sincronizarAgora,
@@ -38,7 +38,6 @@ export function SyncButton() {
   const status = useStatusSync();
   const [aberto, setAberto] = useState(false);
   const [tick, setTick] = useState(0);
-  const fileRef = useRef<HTMLInputElement>(null);
   const recarregar = () => setTick((n) => n + 1);
 
   const configurado = syncConfigurado();
@@ -128,42 +127,6 @@ export function SyncButton() {
     else { ligarSync(); toast("Sincronização ligada neste computador."); }
     recarregar();
   };
-  const exportar = () => {
-    const blob = new Blob([exportarDados()], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `impresilk-rh-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast("Backup gerado.");
-  };
-  const importar = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      // Restaurar um arquivo substitui TUDO — neste navegador e, pelo sync, na
-      // nuvem. Sem prévia nem rede, um arquivo de 45 dias atrás apagava 45
-      // dias de trabalho de todo mundo (auditoria de 07/09/2026).
-      const texto = String(reader.result);
-      let aviso = "Isto substitui TODOS os dados deste navegador e da nuvem pelo conteúdo do arquivo.";
-      try {
-        const cab = JSON.parse(texto) as { exportadoEm?: string };
-        if (cab?.exportadoEm) aviso += ` O arquivo é de ${new Date(cab.exportadoEm).toLocaleString("pt-BR")}.`;
-      } catch { /* o importarDados vai reclamar do formato */ }
-      if (!window.confirm(`${aviso} Um backup do estado atual será baixado antes. Continuar?`)) return;
-      try {
-        const blob = new Blob([exportarDados()], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url; a.download = `impresilk-rh-ANTES-de-restaurar-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-        URL.revokeObjectURL(url);
-      } catch { /* sem backup não é motivo para travar: o confirm já avisou */ }
-      try { importarDados(texto); toast("Dados carregados a partir do arquivo."); }
-      catch (e) { toast(e instanceof Error ? e.message : "Falha ao ler o arquivo.", "erro"); }
-    };
-    reader.readAsText(file);
-  };
-
   return (
     <>
       <button
@@ -180,9 +143,6 @@ export function SyncButton() {
           </span>
         )}
       </button>
-
-      <input ref={fileRef} type="file" accept="application/json" className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = ""; }} />
 
       <Modal
         aberto={aberto}
@@ -299,10 +259,7 @@ export function SyncButton() {
                   </div>
                 </>
               )}
-              <div className="flex gap-2">
-                <button onClick={exportar} className="btn-outline flex-1 justify-center"><Download className="h-4 w-4" /> Backup</button>
-                <button onClick={() => fileRef.current?.click()} className="btn-outline flex-1 justify-center"><Upload className="h-4 w-4" /> Carregar</button>
-              </div>
+              <DadosControls compacto />
               {/* Recomeçar do zero: apaga folha + plano (local e nuvem). Não toca no cadastro. */}
               <button onClick={apagarLancamentos} disabled={ocupado} className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-50">
                 {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Apagar folha e plano (recomeçar)

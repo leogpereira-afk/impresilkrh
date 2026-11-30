@@ -42,6 +42,7 @@ export function DadosControls({ compacto = false }: { compacto?: boolean }) {
         toast(e instanceof Error ? e.message : "Falha ao ler o arquivo.", "erro");
       }
     };
+    reader.onerror = () => toast("Não foi possível ler o arquivo de backup.", "erro");
     reader.readAsText(file);
   };
 
@@ -51,8 +52,13 @@ export function DadosControls({ compacto = false }: { compacto?: boolean }) {
       // Rede de segurança: guarda o estado atual antes de trocar, para dar
       // para voltar atrás se o arquivo escolhido não era o certo.
       baixar(exportarDados(), `impresilk-rh-ANTES-de-restaurar-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`);
+    } catch {
+      toast("Não foi possível preparar a cópia de segurança. A restauração foi interrompida.", "erro");
+      return;
+    }
+    try {
       importarDados(pendente.json);
-      toast("Dados restaurados. Guardamos um backup do estado anterior nos seus downloads.");
+      toast("Dados restaurados. O download da cópia anterior foi solicitado.");
       setPendente(null);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Falha ao importar arquivo.", "erro");
@@ -81,14 +87,14 @@ export function DadosControls({ compacto = false }: { compacto?: boolean }) {
       />
       <div className={compacto ? "flex gap-1.5" : "flex flex-wrap gap-2"}>
         <button className={compacto ? `${btn} text-slate-600 hover:bg-slate-100` : btn} onClick={exportar} title="Exportar dados (.json)">
-          <Download className="h-4 w-4" /> Exportar
+          <Download className="h-4 w-4" /> {compacto ? "Backup" : "Exportar"}
         </button>
         <button
           className={compacto ? `${btn} text-slate-600 hover:bg-slate-100` : btn}
           onClick={() => inputRef.current?.click()}
           title="Importar dados (.json)"
         >
-          <Upload className="h-4 w-4" /> Importar
+          <Upload className="h-4 w-4" /> {compacto ? "Carregar" : "Importar"}
         </button>
         {!compacto && (
           <button className="btn-ghost text-slate-500" onClick={() => setConfirmReset(true)} title="Restaurar dados padrão">
