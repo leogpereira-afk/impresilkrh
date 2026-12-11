@@ -316,7 +316,7 @@ export interface FimExperiencia {
   diasParaFim: number;
   /** Os 90 dias já passaram? */
   encerrada: boolean;
-  /** A direção já decidiu (efetivou/prorrogou) ou a pessoa saiu. */
+  /** A direção já tomou a decisão final ou a pessoa saiu. */
   decidida: boolean;
 }
 
@@ -332,7 +332,7 @@ export function fimDaExperiencia(c: Colaborador, hoje = HOJE): FimExperiencia {
 export function situacaoExperiencia(c: Colaborador, hoje = HOJE): SituacaoExperiencia | null {
   const adm = parseData(c.dataAdmissao);
   if (!adm) return null;
-  // Já decidido (efetivado/prorrogado) ou já fora do quadro: não há o que
+  // Decisão final registrada ou pessoa já fora do quadro: não há o que
   // decidir, e insistir fazia o RH clicar de novo em "Efetivar" — duplicando a
   // movimentação de carreira toda vez.
   if (c.experienciaDecididaEm || c.dataDesligamento || c.statusId === "inativo") return null;
@@ -346,7 +346,7 @@ export function situacaoExperiencia(c: Colaborador, hoje = HOJE): SituacaoExperi
 
   const situacao =
     diasParaFim < 0 ? "expirou"
-      : diasDeCasa >= 45 - 10 && diasDeCasa <= 45 + 5 ? "decidir-prorrogacao"
+      : !c.experienciaProrrogadaEm && diasDeCasa >= 45 - 10 && diasDeCasa <= 45 + 5 ? "decidir-prorrogacao"
         : diasParaFim <= 15 ? "decidir-efetivacao"
           : "primeiro-periodo";
   return { diasDeCasa, fim, diasParaFim, situacao };

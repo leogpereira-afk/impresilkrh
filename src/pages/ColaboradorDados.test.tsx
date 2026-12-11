@@ -198,6 +198,38 @@ it('cadastro completo não salva depois de perder acesso de RH', async () => {
   expect(mutacao).not.toHaveBeenCalled(); expect(document.body.textContent).toContain('acesso de edição foi retirado');
 });
 
+it.each([
+  ["área", "areas", "area-a", "areaId", "Área Fictícia Revisada"],
+  ["cargo", "cargos", "cargo-a", "cargoId", "Cargo Fictício Revisado"],
+  ["nível", "niveis", "N1", "nivelId", "Nível Fictício Revisado"],
+] as const)("renomeia %s pela ficha sem salvar o restante do formulário", async (campo, colecao, id, chave, nome) => {
+  await montarCompleto();
+  await preencherCompleto("Nome completo", "Outro Nome Fictício");
+  const botao = document.querySelector<HTMLButtonElement>('[aria-label="Editar ' + campo + '"]')!;
+  expect(botao.disabled).toBe(false);
+  await act(async () => botao.click());
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Nome de ' + campo + '"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, nome);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((b) => b.textContent === "Salvar opção")!.click());
+  expect(obter(colecao).find((opcao) => opcao.id === id)).toMatchObject({ id, nome });
+  expect(atual()).toMatchObject({ nome: base.nome, [chave]: id });
+  expect([...document.querySelectorAll("input")].some((campo) => campo.value === "Outro Nome Fictício")).toBe(true);
+  if (colecao === "niveis") expect(obter("niveis").find((nivel) => nivel.id === id)).toMatchObject({ codigo: "N1", senioridade: nome });
+});
+
+it("mantém as opções de estrutura sem botões de edição para quem não é do RH", async () => {
+  acesso.perfil = "COLABORADOR";
+  await montarCompleto();
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+  for (const campo of ["área", "cargo", "nível"]) {
+    expect(document.querySelector('[aria-label="Editar ' + campo + '"]')).toBeNull();
+  }
+});
+
 it('mudança remota de área não permite salvar cargo da área antiga', async () => {
   const caixa = await abrir('Cargo'); await preencher(caixa, 'cargo-b');
   await act(async () => definirColecao('colaboradores', [{ ...atual(), areaId: 'area-b' }]));

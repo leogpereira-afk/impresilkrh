@@ -157,6 +157,12 @@ describe("clt — correções da conferência", () => {
     expect(situacaoExperiencia(pessoa({ dataAdmissao: adm, experienciaDecididaEm: "2026-08-04", statusId: "ativo" }), hoje)).toBeNull();
   });
 
+  it("prorrogação já registrada encerra o lembrete de 45 dias e mantém a decisão de 90 dias", () => {
+    const ficha = pessoa({ dataAdmissao: "2026-05-20", experienciaProrrogadaEm: "2026-07-03" });
+    expect(situacaoExperiencia(ficha, new Date(2026, 6, 4))?.situacao).toBe("primeiro-periodo");
+    expect(situacaoExperiencia(ficha, new Date(2026, 7, 5))?.situacao).toBe("decidir-efetivacao");
+  });
+
   it("desligado não recebe mais aviso de contrato de experiência", () => {
     const hoje = new Date(2026, 7, 5);
     expect(situacaoExperiencia(pessoa({ dataAdmissao: "2026-05-20", dataDesligamento: "2026-07-15", statusId: "inativo" }), hoje)).toBeNull();

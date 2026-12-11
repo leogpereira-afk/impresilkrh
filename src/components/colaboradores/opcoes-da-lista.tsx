@@ -7,14 +7,9 @@
  * mas em Configurações do RH, e nada no cadastro dizia isso: quem não achava a
  * área certa ficava sem ter o que escolher.
  *
- * Duas saídas, ao lado de cada lista:
- *  - o "+" cria a opção ali mesmo, só com o nome, e já a deixa escolhida. Só
- *    existe onde o nome basta (Área e Cargo). Status tem regra (conta no
- *    quadro? é ausência?) e Nível é a régua fixa N1 a N5: esses não se criam
- *    pela metade num campo de nome.
- *  - a engrenagem abre a lista completa em Configurações do RH, NUMA ABA NOVA:
- *    o que já foi digitado no cadastro continua aqui. O que for salvo lá
- *    aparece aqui sozinho (a loja escuta a outra aba).
+ * Área e Cargo podem ser criados e renomeados na ficha. Nível permite
+ * renomear a opção existente, mantendo os códigos fixos N1 a N5. As demais
+ * configurações continuam acessíveis em outra aba.
  *
  * Só o RH vê os botões: Configurações do RH é tela só do RH, e criar área ou
  * cargo muda a estrutura da empresa para todo mundo.
@@ -30,7 +25,7 @@
  */
 import { cloneElement, isValidElement, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Settings2 } from "lucide-react";
+import { Pencil, Plus, Settings2 } from "lucide-react";
 import { Input } from "@/components/ui/form";
 
 export function OpcoesDaLista({
@@ -41,6 +36,8 @@ export function OpcoesDaLista({
   listaRotulo,
   ondeEditar,
   onCriar,
+  opcaoSelecionada,
+  onEditar,
 }: {
   /** O <Select> de sempre. */
   children: React.ReactElement;
@@ -56,30 +53,43 @@ export function OpcoesDaLista({
   ondeEditar: string;
   /** Cria a opção. Devolva uma mensagem para RECUSAR; nada para aceitar. */
   onCriar?: (nome: string) => string | void;
+  opcaoSelecionada?: { id: string; nome: string };
+  onEditar?: (id: string, nome: string) => string | void;
 }) {
-  const [aberto, setAberto] = useState(false);
+  const [editor, setEditor] = useState<"criar" | { id: string; nome: string } | null>(null);
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState<string | null>(null);
-  const maisRef = useRef<HTMLButtonElement>(null);
+  const gatilhoRef = useRef<HTMLButtonElement | null>(null);
   if (!podeEditar) return children;
 
   const select = isValidElement(children)
     ? cloneElement(children as React.ReactElement<{ "aria-label"?: string }>, { "aria-label": nomeCampo })
     : children;
 
-  /* Fechar devolve o foco ao "+". Sem isso o foco caía no nada quando o painel
-     sumia, e o Tab seguinte pulava para o X do modal: um Espaço ali, achando
-     que era a lista de Cargo, fechava o cadastro com tudo o que foi digitado. */
+  const rotuloEditar = "Editar " + nomeCampo.toLocaleLowerCase("pt-BR");
   const fechar = () => {
-    setAberto(false); setNome(""); setErro(null);
-    requestAnimationFrame(() => maisRef.current?.focus());
+    setEditor(null);
+    setNome("");
+    setErro(null);
+    requestAnimationFrame(() => gatilhoRef.current?.focus());
   };
-  const criar = () => {
+  const abrir = (alvo: NonNullable<typeof editor>, gatilho: HTMLButtonElement) => {
+    gatilhoRef.current = gatilho;
+    setEditor(alvo);
+    setNome(alvo === "criar" ? "" : alvo.nome);
+    setErro(null);
+  };
+  const salvar = () => {
+    if (!editor) return;
     const n = nome.trim().replace(/\s+/g, " ");
     if (!n) { setErro("Escreva o nome."); return; }
-    const recusa = onCriar?.(n);
-    if (recusa) { setErro(recusa); return; }
-    fechar();
+    try {
+      const recusa = editor === "criar" ? onCriar?.(n) : onEditar?.(editor.id, n);
+      if (recusa) { setErro(recusa); return; }
+      fechar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível salvar a opção.");
+    }
   };
 
   return (
@@ -91,50 +101,72 @@ export function OpcoesDaLista({
         <div className="min-w-0 flex-1">{select}</div>
         {onCriar && novoRotulo && (
           <button
-            ref={maisRef}
             type="button"
             className="btn-outline h-[42px] w-[42px] shrink-0 p-0"
             title={`${novoRotulo}: cadastrar aqui mesmo`}
             aria-label={`${novoRotulo}: cadastrar aqui mesmo`}
-            aria-expanded={aberto}
-            onClick={() => (aberto ? fechar() : setAberto(true))}
+            aria-expanded={editor === "criar"}
+            onClick={(e) => editor === "criar" ? fechar() : abrir("criar", e.currentTarget)}
           >
             <Plus className="h-4 w-4" />
           </button>
         )}
-        <Link
-          to={ondeEditar}
-          target="_blank"
-          rel="noopener"
-          className="btn-ghost h-[42px] w-[42px] shrink-0 p-0 text-slate-500"
-          title={`Editar a lista de ${listaRotulo} em Configurações do RH (abre em outra aba)`}
-          aria-label={`Editar a lista de ${listaRotulo} em Configurações do RH (abre em outra aba)`}
-        >
-          <Settings2 className="h-4 w-4" />
-        </Link>
+        {onEditar ? (
+          <button
+            type="button"
+            className="btn-outline h-[42px] w-[42px] shrink-0 p-0"
+            disabled={!opcaoSelecionada}
+            title={opcaoSelecionada ? rotuloEditar : "Escolha uma opção para editar"}
+            aria-label={rotuloEditar}
+            aria-expanded={editor !== null && editor !== "criar"}
+            onClick={(e) => { if (opcaoSelecionada) abrir(opcaoSelecionada, e.currentTarget); }}
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+        ) : (
+          <Link
+            to={ondeEditar}
+            target="_blank"
+            rel="noopener"
+            className="btn-ghost h-[42px] w-[42px] shrink-0 p-0 text-slate-500"
+            title={`Editar a lista de ${listaRotulo} em Configurações do RH (abre em outra aba)`}
+            aria-label={`Editar a lista de ${listaRotulo} em Configurações do RH (abre em outra aba)`}
+          >
+            <Settings2 className="h-4 w-4" />
+          </Link>
+        )}
       </div>
-      {aberto && (
+      {editor && (
         // Clique no fundo do painel não é clique no label: não rouba o foco.
         // (Os botões e o campo recebem o clique antes; aqui só se cancela o
         // efeito do label, que é o que vem depois.)
         <div className="mt-1.5 rounded-lg border border-brand-100 bg-brand-50/40 p-2" onClick={(e) => e.preventDefault()}>
+          {editor !== "criar" && (
+            <p className="mb-1.5 text-xs text-slate-600">Alterar “{editor.nome}” em todos os cadastros vinculados.</p>
+          )}
           <div className="flex flex-wrap items-center gap-1.5">
             <Input
               autoFocus
               value={nome}
               onChange={(e) => { setNome(e.target.value); setErro(null); }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); criar(); }
+                if (e.key === "Enter") { e.preventDefault(); salvar(); }
                 // Escape desiste do nome novo, não do cadastro inteiro.
                 if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fechar(); }
               }}
-              placeholder={novoRotulo}
-              aria-label={novoRotulo}
+              placeholder={editor === "criar" ? novoRotulo : "Nome"}
+              aria-label={editor === "criar" ? novoRotulo : "Nome de " + nomeCampo.toLocaleLowerCase("pt-BR")}
               className="min-w-0 flex-[1_1_9rem]"
             />
-            <button type="button" className="btn-primary h-[42px] px-3" onClick={criar}>Criar</button>
+            <button type="button" className="btn-primary h-[42px] px-3" onClick={salvar}>{editor === "criar" ? "Criar" : "Salvar opção"}</button>
             <button type="button" className="btn-ghost h-[42px] px-3" onClick={fechar}>Cancelar</button>
           </div>
+          {onEditar && (
+            <Link to={ondeEditar} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}
+              className="mt-2 inline-block text-xs font-medium text-brand underline">
+              Abrir configurações de {listaRotulo}
+            </Link>
+          )}
           {erro && <p role="alert" className="mt-1 text-xs text-red-600">{erro}</p>}
         </div>
       )}

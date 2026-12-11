@@ -1,8 +1,12 @@
 import { cicloVigente as escolherCiclo } from "@/lib/cicloVigente";
 import { useHoje } from '@/lib/useHoje';
-import { resumoFeriasPessoa } from '@/lib/feriasPeriodos';
+import { periodosFerias, resumoFeriasPessoa } from '@/lib/feriasPeriodos';
 import { riscoInformado } from "@/lib/qualidadeIndicadores";
 import { tituloPago } from "@/lib/mubiPagamentos";
+import { quemEstaEmExperiencia } from "@/lib/emExperiencia";
+import { CATEGORIAS_EXAME, semExameOcupacional } from "@/lib/exameDuplicado";
+import { separarVigentes } from "@/lib/nrVigente";
+import { situacaoValidade } from "@/lib/validadeDocumento";
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -25,7 +29,7 @@ import { useDominio, contaHeadcount, noQuadro } from "@/lib/dominio";
 import { useSessao } from "@/lib/session";
 import { colaboradoresVisiveis } from "@/lib/rbac";
 import { formatBRL, formatPercent, formatDate, parseData, MESES_PT, diasDeCalendario } from "@/lib/format";
-import { somaPorTipo, serieMensal, corDoTipo, totalDe, TIPOS_ENCARGO } from "@/lib/folha";
+import { competenciaLabelLongo, somaPorTipo, serieMensal, corDoTipo, totalDe, TIPOS_ENCARGO } from "@/lib/folha";
 import { feriasEmCurso } from "@/lib/ferias";
 import { ARQUETIPOS, COR_POSICAO_FAIXA, COR_RISCO, JANELA_ALERTA_DIAS, COR_HUMOR, COR_PERFIL_COMPORTAMENTAL, HUMORES, PERFIS_COMPORTAMENTAIS } from "@/lib/constants";
 import { HOJE } from "@/data/_gen";
@@ -130,9 +134,39 @@ export default function Painel() {
 
   const docsAlerta = documentos.filter((doc) => ids.has(doc.colaboradorId) && doc.dataVencimento && dias(doc.dataVencimento) <= JANELA_ALERTA_DIAS);
   const docsVencidos = docsAlerta.filter((doc) => dias(doc.dataVencimento) < 0);
-  // NRs (treinamentos de segurança) a vencer/vencidas no escopo.
-  const nrsAlerta = certificacoesNr.filter((c) => ids.has(c.colaboradorId) && c.dataValidade && dias(c.dataValidade) <= JANELA_ALERTA_DIAS);
-  const nrsVencidas = nrsAlerta.filter((c) => dias(c.dataValidade!) < 0);
+  const equipeAtual = escopoBruto.filter((c) => !c.ehDirecao && noQuadro(c));
+  const idsDaEquipe = new Set(equipeAtual.map((c) => c.id));
+  const { vigentes: nrsRecentes } = separarVigentes(certificacoesNr.filter((c) => idsDaEquipe.has(c.colaboradorId)));
+  const nrSituacao = (data?: string | null) => situacaoValidade(data, hojeFerias, JANELA_ALERTA_DIAS);
+  const nrsAlerta = nrsRecentes.filter((c) => ["Vencido", "A vencer"].includes(nrSituacao(c.dataValidade)));
+  const nrsVencidas = nrsAlerta.filter((c) => nrSituacao(c.dataValidade) === "Vencido");
+  const nrsSemValidade = nrsRecentes.filter((c) => nrSituacao(c.dataValidade) === "Sem validade informada");
+  const semRegistroNr = equipeAtual.length > 0 && nrsRecentes.length === 0;
+
+  const emAte30Dias = (data?: string | Date | null) => {
+    const faltam = diasDeCalendario(data, hojeFerias);
+    return faltam >= 0 && faltam <= 30;
+  };
+  const experienciaProxima = quemEstaEmExperiencia(equipeAtual, hojeFerias).filter(({ c, sit }) => {
+    const ate45 = 45 - sit.diasDeCasa;
+    return emAte30Dias(sit.fim) || (!c.experienciaProrrogadaEm && ate45 >= 0 && ate45 <= 30);
+  }).length;
+  // Uma pessoa com data de saída já fica fora de noQuadro, mesmo se estiver
+  // em aviso. A previsão de saída precisa olhar o escopo autorizado inteiro.
+  const saidasEmAviso = escopoBruto.filter((c) => c.statusId === "aviso" && emAte30Dias(c.dataDesligamento)).length;
+  const avisosSemData = escopoBruto.filter((c) => c.statusId === "aviso" && !parseData(c.dataDesligamento)).length;
+  const desligamentosPendentes = escopoBruto.filter((c) => (c.statusId === "aviso" || c.statusId === "experiencia")
+    && diasDeCalendario(c.dataDesligamento, hojeFerias) < 0).length;
+  const examesProximos = new Set(documentos
+    .filter((doc) => idsDaEquipe.has(doc.colaboradorId) && CATEGORIAS_EXAME.some((categoria) => categoria === doc.categoria) && emAte30Dias(doc.dataVencimento))
+    .map((doc) => doc.colaboradorId)).size;
+  const semExame = semExameOcupacional(equipeAtual, documentos).length;
+  const periodosFeriasPendentes = periodosFerias(ferias.filter((f) => idsDaEquipe.has(f.colaboradorId)), hojeFerias)
+    .filter((p) => p.aConceder > 0);
+  const feriasNoLimite = new Set(periodosFeriasPendentes.filter((p) => emAte30Dias(p.limite))
+    .map((p) => p.registros[0].colaboradorId)).size;
+  const feriasComPrazoEncerrado = new Set(periodosFeriasPendentes.filter((p) => diasDeCalendario(p.limite, hojeFerias) < 0)
+    .map((p) => p.registros[0].colaboradorId)).size;
 
   // Quem está de férias HOJE sai das datas do período (lib/ferias), não do texto
   // "Em andamento" — ninguém volta na tela para avançar esse texto, então ele
@@ -191,6 +225,15 @@ export default function Painel() {
     ? pagsEscopo.filter((p) => p.competencia === compFiltro)
     : pagsEscopo.filter((p) => p.competencia.startsWith(`${filtroAno}-`));
   const folhaTotal = totalDe(pagsPeriodo);
+  const competenciaImportada = pagsFolha.reduce((ultima, p) => (
+    p.idMubi && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.competencia) && p.competencia > ultima
+      ? p.competencia
+      : ultima
+  ), "");
+  const importadosNaUltima = pagsFolha.filter((p) => p.idMubi && p.competencia === competenciaImportada);
+  const tiposImportados = new Set(importadosNaUltima.map((p) => p.tipo));
+  const importacaoParcial = !tiposImportados.has("Salário") || !tiposImportados.has("Adiantamento");
+
 
   // Competência anterior (para a tendência) — apenas no modo "mês".
   const compAnterior = (() => {
@@ -396,18 +439,45 @@ export default function Painel() {
         </label>
       </PageHeader>
 
-      {lembreteNr && nrsAlerta.length > 0 && (
+      {sessao?.perfil === "ADMIN_RH" && (
+        <Link to="/custos?aba=sync" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm hover:border-brand/40">
+          <span className="font-semibold text-slate-800">Última competência importada do Mubisys</span>
+          {competenciaImportada ? (
+            <>
+              <Badge variant={importacaoParcial ? "warning" : "neutral"}>{competenciaLabelLongo(competenciaImportada)}</Badge>
+              <span className="text-xs text-slate-600">
+                {importadosNaUltima.length} lançamento(s) de folha
+                {importacaoParcial && " · pode estar parcial"}
+              </span>
+            </>
+          ) : <span className="text-xs text-slate-600">Sem lançamentos de folha identificados com título do ERP.</span>}
+        </Link>
+      )}
+
+      <Card className="mb-4">
+        <CardHeader title="Próximos 30 dias" icon={<CalendarClock className="h-[18px] w-[18px]" />} />
+        <CardBody className="flex flex-wrap gap-2">
+          <Link className="rh-pendencia" to="/integracao?aba=teste"><strong>{experienciaProxima}</strong> experiência (45 ou 90 dias)</Link>
+          <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{saidasEmAviso}</strong> saída(s) em aviso prévio</Link>
+          <Link className="rh-pendencia" to="/sst?aba=exames"><strong>{examesProximos}</strong> pessoa(s) com exame vencendo</Link>
+          <Link className="rh-pendencia" to="/ferias"><strong>{feriasNoLimite}</strong> pessoa(s) no limite de férias</Link>
+        </CardBody>
+      </Card>
+
+      {lembreteNr && (semRegistroNr || nrsAlerta.length > 0) && (
         <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-amber-800">
-              {nrsVencidas.length > 0
+              {semRegistroNr
+                ? "Nenhuma certificação de NR registrada para o quadro."
+                : nrsVencidas.length > 0
                 ? `Atenção: ${nrsVencidas.length} certificação(ões) de NR vencida(s) na equipe.`
                 : `${nrsAlerta.length} certificação(ões) de NR a vencer em breve.`}
             </p>
             <p className="mt-0.5 text-xs text-amber-700">
-              Reveja os treinamentos de segurança para manter a equipe apta.{" "}
-              <Link to="/sst" className="font-medium underline hover:text-amber-900">Abrir Saúde e Segurança</Link>
+              Confira os registros e as validades.{" "}
+              <Link to="/sst?aba=certificacoes" className="font-medium underline hover:text-amber-900">Abrir Saúde e Segurança</Link>
             </p>
           </div>
           <button onClick={() => setLembreteNr(false)} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100" aria-label="Dispensar lembrete">Dispensar</button>
@@ -425,7 +495,13 @@ export default function Painel() {
         <span className="mr-1 text-sm font-semibold text-amber-900">Pendências</span>
         <Link className="rh-pendencia" to="/desempenho"><strong>{avaliacoesPendentes.length}</strong> sem avaliação</Link>
         <Link className="rh-pendencia" to="/sst"><strong>{docsAlerta.length}</strong> documento(s) com prazo</Link>
-        <Link className="rh-pendencia" to="/sst?aba=certificacoes"><strong>{nrsAlerta.length}</strong> NR(s) com prazo</Link>
+        <Link className="rh-pendencia" to="/sst?aba=exames"><strong>{semExame}</strong> sem exame ocupacional</Link>
+        {feriasComPrazoEncerrado > 0 && <Link className="rh-pendencia" to="/ferias"><strong>{feriasComPrazoEncerrado}</strong> com prazo de férias encerrado a conferir</Link>}
+        {avisosSemData > 0 && <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{avisosSemData}</strong> aviso(s) sem data de saída</Link>}
+        {desligamentosPendentes > 0 && <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{desligamentosPendentes}</strong> desligamento(s) a conferir</Link>}
+        <Link className="rh-pendencia" to="/sst?aba=certificacoes">
+          {semRegistroNr ? "NRs sem registro" : <><strong>{nrsAlerta.length}</strong> NR(s) com prazo</>}
+        </Link>
         {sessao?.perfil === 'ADMIN_RH' && <Link className="rh-pendencia" to="/custos?aba=sync">Conferir pagamentos</Link>}
         <span className="basis-full text-[11px] text-slate-500 sm:ml-auto sm:basis-auto">Quadro atual. Ausência de registro não comprova regularidade.</span>
       </div>
@@ -578,10 +654,14 @@ export default function Painel() {
           onClick={() => alternarFoco("docs")}
         />
         <StatCard
-          label="NRs a vencer" value={nrsAlerta.length} hint={`${nrsVencidas.length} vencida(s)`} icon={<Award className="h-5 w-5" />} accent={nrsVencidas.length ? "red" : nrsAlerta.length ? "amber" : "green"}
-          title="Filtrar alertas por NRs (clique de novo para limpar)"
+          label={semRegistroNr ? "Certificações de NR" : "NRs com prazo"}
+          value={semRegistroNr ? "Sem registro" : nrsAlerta.length}
+          hint={semRegistroNr ? "Confira os registros em SST" : [nrsVencidas.length + " vencida(s)", nrsSemValidade.length + " com validade não informada"].join(" · ")}
+          icon={<Award className="h-5 w-5" />}
+          accent={nrsVencidas.length ? "red" : semRegistroNr || nrsAlerta.length || nrsSemValidade.length ? "amber" : "brand"}
+          title={semRegistroNr ? "Abrir certificações de NR" : "Filtrar alertas por NRs (clique de novo para limpar)"}
           ativo={foco === "nrs"}
-          onClick={() => alternarFoco("nrs")}
+          onClick={() => semRegistroNr ? navegar("/sst?aba=certificacoes") : alternarFoco("nrs")}
         />
         <StatCard
           label="Avaliações pendentes" value={avaliacoesPendentes.length} icon={<ClipboardCheck className="h-5 w-5" />} accent="blue"

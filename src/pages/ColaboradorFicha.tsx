@@ -290,6 +290,9 @@ function FichaConteudo({ c, sens, verGestao, podeEditar, anterior, proximo }: { 
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold text-brand-ink">Ficha · {c.nome}</h1>
               <DotBadge label={d.nomeStatus(c.statusId)} cor={d.corStatus(c.statusId)} />
+              {c.experienciaProrrogadaEm && !c.experienciaDecididaEm && noQuadro(c) && (
+                <Badge variant="info">Experiência prorrogada 45 + 45</Badge>
+              )}
               {/* O ID da pessoa: o gravado na ficha (D-004), que não muda quando
                   o CPF é corrigido; sem ele, os 6 primeiros dígitos do CPF. É a
                   chave pela qual o ERP e os outros sistemas a reconhecem. Nome
@@ -450,7 +453,7 @@ function AbaResumo360({ c, onAgir }: { c: Colaborador; onAgir?: (a: AcaoFicha) =
       grave: sExp.situacao === "expirou",
       texto: sExp.situacao === "expirou"
         ? `Contrato de experiência expirou em ${sExp.fim.toLocaleDateString("pt-BR")} — já é por prazo indeterminado.`
-        : `Contrato de experiência termina em ${sExp.fim.toLocaleDateString("pt-BR")} (${sExp.diasParaFim} dia(s)). Decidir efetivação.`,
+        : `Contrato de experiência termina em ${sExp.fim.toLocaleDateString("pt-BR")} (${sExp.diasParaFim} dia(s)). ${sExp.situacao === "decidir-prorrogacao" ? "Conferir prorrogação." : "Decidir efetivação."}`,
       rotulo: "Decidir",
       acao: { tipo: "experiencia" },
     });
@@ -1971,6 +1974,18 @@ function DecidirExperienciaModal({ aberto, onFechar, c, onDesligar, onAbrirCadas
   const s = situacaoExperiencia(c);
 
   const jaEfetivado = c.statusId === "ativo" && !!c.experienciaDecididaEm;
+  const podeRegistrarProrrogacao = !!s && s.diasParaFim >= 0 && !c.experienciaProrrogadaEm;
+  const prorrogar = () => {
+    if (!podeRegistrarProrrogacao) return;
+    const data = diaLocalISO();
+    atualizar(c.id, { experienciaProrrogadaEm: data });
+    criarMov({
+      colaboradorId: c.id, tipo: "Prorrogação da experiência", data,
+      descricao: "Prorrogação de 45 + 45 dias registrada pelo RH.", registradoPor: "RH",
+    });
+    toast("Prorrogação registrada. A decisão final segue pendente.");
+    onFechar();
+  };
   const efetivar = () => {
     if (jaEfetivado) { toast("Esta pessoa já foi efetivada.", "info"); return; }
     // dataDesligamento: null — efetivar alguém marcado como desligado deixava
@@ -1995,11 +2010,19 @@ function DecidirExperienciaModal({ aberto, onFechar, c, onDesligar, onAbrirCadas
               : <>{s.diasDeCasa} dia(s) de casa. O prazo termina em <strong>{s.fim.toLocaleDateString("pt-BR")}</strong> ({s.diasParaFim} dia(s)).</>}
           </div>
         )}
+        {c.experienciaProrrogadaEm && (
+          <p className="text-sm text-slate-600">Prorrogação de 45 + 45 dias registrada em {formatDate(c.experienciaProrrogadaEm)}.</p>
+        )}
         <p className="text-sm text-slate-600">Status atual: <strong>{c.statusId === "experiencia" ? "Em experiência" : c.statusId}</strong>. Escolha o que fazer:</p>
         <div className="grid gap-2">
           <button className="btn-primary justify-start" onClick={efetivar} disabled={jaEfetivado}>
             {jaEfetivado ? "Já efetivado(a)" : "Efetivar — passa para Ativo e registra no histórico"}
           </button>
+          {podeRegistrarProrrogacao && (
+            <button type="button" className="btn-outline justify-start" onClick={prorrogar}>
+              Registrar prorrogação de 45 + 45 dias
+            </button>
+          )}
           <button className="btn-outline justify-start" onClick={onAbrirCadastro}><Pencil className="h-4 w-4" /> Abrir cadastro (corrigir admissão ou status)</button>
           {!c.dataDesligamento && !c.ehDirecao && (
             <button className="btn-ghost justify-start text-red-600" onClick={onDesligar}><UserMinus className="h-4 w-4" /> Desligar antes de efetivar</button>

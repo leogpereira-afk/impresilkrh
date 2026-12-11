@@ -823,10 +823,10 @@ function AbaCertificacoesNR() {
     <div>
       <div className="mb-4 rh-stats">
         <StatCard label="Sem validade" value={semValidade} icon={<Clock className="h-5 w-5" />} onClick={() => alternarFoco("Sem validade informada")} ativo={foco === "Sem validade informada"} />
-        <StatCard label="Certificações" value={total} icon={<Award className="h-5 w-5" />} accent="brand" onClick={() => setFoco(null)} ativo={foco === null} title="Mostrar todas as certificações" />
-        <StatCard label="Válidas" value={validas} icon={<CheckCircle2 className="h-5 w-5" />} accent="green" onClick={() => alternarFoco("Válido")} ativo={foco === "Válido"} title="Ver só as certificações válidas" />
+        <StatCard label="Certificações" value={total ? total : "Sem registro"} icon={<Award className="h-5 w-5" />} accent={total ? "brand" : "amber"} onClick={() => setFoco(null)} ativo={foco === null} title="Mostrar todas as certificações" />
+        <StatCard label="Válidas" value={validas} icon={<CheckCircle2 className="h-5 w-5" />} accent={validas ? "green" : "amber"} onClick={() => alternarFoco("Válido")} ativo={foco === "Válido"} title="Ver só as certificações válidas" />
         <StatCard label="A vencer" value={aVencer} hint={`em até ${JANELA_ALERTA_DIAS} dias`} icon={<Clock className="h-5 w-5" />} accent="amber" onClick={() => alternarFoco("A vencer")} ativo={foco === "A vencer"} title="Ver só as certificações a vencer" />
-        <StatCard label="Vencidas" value={vencidas} icon={<AlertTriangle className="h-5 w-5" />} accent={vencidas ? "red" : "green"} onClick={() => alternarFoco("Vencido")} ativo={foco === "Vencido"} title="Ver só as certificações vencidas" />
+        <StatCard label="Vencidas" value={vencidas} icon={<AlertTriangle className="h-5 w-5" />} accent={vencidas ? "red" : "brand"} onClick={() => alternarFoco("Vencido")} ativo={foco === "Vencido"} title="Ver só as certificações vencidas" />
       </div>
 
       <Card className="overflow-hidden">

@@ -61,8 +61,9 @@ export function ColaboradorForm({
   const d = useDominio();
   const { criar, atualizar, remover: removerColaborador } = useColecao("colaboradores");
   const { criar: criarMov } = useColecao("movimentacoes");
-  const { criar: criarArea } = useColecao("areas");
-  const { criar: criarCargo } = useColecao("cargos");
+  const { criar: criarArea, atualizar: atualizarArea } = useColecao("areas");
+  const { criar: criarCargo, atualizar: atualizarCargo } = useColecao("cargos");
+  const { atualizar: atualizarNivel } = useColecao("niveis");
   const rh = ehRH(useSessao());
 
   const vazio: Partial<Colaborador> = {
@@ -151,6 +152,38 @@ export function ColaboradorForm({
       toast(`O cargo "${r.existente.nome}" já existia nesta área e ficou escolhido.`, "info");
     }
     set({ cargoId: "nova" in r ? r.nova.id : r.existente.id });
+  };
+
+  const editarArea = (id: string, nome: string) => {
+    if (!ehRH(obterSessao())) return "A edição das opções é restrita ao RH.";
+    const areas = obter("areas");
+    if (!areas.some((area) => area.id === id)) return "Essa área já não está na lista.";
+    if (areas.some((area) => area.id !== id && normalizarNome(area.nome) === normalizarNome(nome))) {
+      return "Já existe uma área com esse nome.";
+    }
+    atualizarArea(id, { nome });
+    toast("Área atualizada.");
+  };
+  const editarCargo = (id: string, nome: string) => {
+    if (!ehRH(obterSessao())) return "A edição das opções é restrita ao RH.";
+    const cargos = obter("cargos");
+    const cargo = cargos.find((opcao) => opcao.id === id);
+    if (!cargo) return "Esse cargo já não está na lista.";
+    if (cargos.some((opcao) => opcao.id !== id && opcao.areaId === cargo.areaId && normalizarNome(opcao.nome) === normalizarNome(nome))) {
+      return "Já existe um cargo com esse nome nesta área.";
+    }
+    atualizarCargo(id, { nome });
+    toast("Cargo atualizado.");
+  };
+  const editarNivel = (id: string, nome: string) => {
+    if (!ehRH(obterSessao())) return "A edição das opções é restrita ao RH.";
+    const niveis = obter("niveis");
+    if (!niveis.some((nivel) => nivel.id === id)) return "Esse nível já não está na lista.";
+    if (niveis.some((nivel) => nivel.id !== id && normalizarNome(nivel.nome) === normalizarNome(nome))) {
+      return "Já existe um nível com esse nome.";
+    }
+    atualizarNivel(id, { nome, senioridade: nome });
+    toast("Nível atualizado.");
   };
 
   const gestoresPossiveis = comOAtual(form.gestorId);
@@ -430,7 +463,8 @@ export function ColaboradorForm({
 
         <Campo label="Área" estado={estadoDe("areaId")}>
           <OpcoesDaLista nomeCampo="Área" podeEditar={rh} novoRotulo="Nova área" listaRotulo="áreas"
-            ondeEditar="/painel-controle?aba=estrutura" onCriar={novaArea}>
+            ondeEditar="/painel-controle?aba=estrutura" onCriar={novaArea}
+            opcaoSelecionada={d.areas.find((area) => area.id === form.areaId)} onEditar={editarArea}>
             <Select value={form.areaId ?? ""} onChange={(e) => set({ areaId: e.target.value, cargoId: null })}>
               <option value="">Não informada</option>
               {d.areas.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
@@ -439,7 +473,8 @@ export function ColaboradorForm({
         </Campo>
         <Campo label="Cargo" estado={estadoDe("cargoId")}>
           <OpcoesDaLista nomeCampo="Cargo" podeEditar={rh} novoRotulo="Novo cargo" listaRotulo="cargos"
-            ondeEditar="/painel-controle?aba=cargos" onCriar={novoCargo}>
+            ondeEditar="/painel-controle?aba=cargos" onCriar={novoCargo}
+            opcaoSelecionada={d.cargos.find((cargo) => cargo.id === form.cargoId)} onEditar={editarCargo}>
             <Select value={form.cargoId ?? ""} onChange={(e) => set({ cargoId: e.target.value })}>
               <option value="">— selecione —</option>
               {cargosArea.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -447,11 +482,9 @@ export function ColaboradorForm({
             </Select>
           </OpcoesDaLista>
         </Campo>
-        {/* Nível e Status sem "+": nível é a régua fixa N1 a N5 (só o nome se
-            edita), e status tem regra que um campo de nome não pergunta (conta
-            no quadro? é ausência?). A engrenagem leva para onde se decide isso. */}
         <Campo label="Nível" estado={estadoDe("nivelId")}>
-          <OpcoesDaLista nomeCampo="Nível" podeEditar={rh} listaRotulo="níveis" ondeEditar="/painel-controle?aba=estrutura">
+          <OpcoesDaLista nomeCampo="Nível" podeEditar={rh} listaRotulo="níveis" ondeEditar="/painel-controle?aba=estrutura"
+            opcaoSelecionada={d.niveis.find((nivel) => nivel.id === form.nivelId)} onEditar={editarNivel}>
             <Select value={form.nivelId ?? ""} onChange={(e) => set({ nivelId: e.target.value })}>
               <option value="">Não informado</option>
               {d.niveis.map((n) => <option key={n.id} value={n.id}>{n.codigo} · {n.nome}</option>)}
