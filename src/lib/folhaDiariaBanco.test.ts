@@ -121,6 +121,51 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     expect(await um("select min(competencia) x from rh_folha.fila")).toBe("2026-08");
     expect(await um("select count(*)::int x from rh_folha.fila where estado='enviada'")).toBe(1);
     await expect(migration("20261212023100_rh_folha_mubi_reconferir")).rejects.toThrow(/consulta atual/);
+    await migration("20261212024000_rh_folha_mubi_codigos");
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null");
+    const codigo = "a".repeat(64);
+    const rotulo = "b".repeat(64);
+    const fonte = (id: string, data: string, valor: number) => ({
+      codigo, rotulo, origemIndividual: true, motivo: "seguro", idMubi: id,
+      pagamento: { ...baixado, id: "mubi-" + id, idMubi: id, valor, dataPagamento: data, pagoEm: data, casadoPor: "titulo" },
+    });
+    const x = fonte("base1", "2026-08-20", 45);
+    const y = fonte("base2", "2026-08-25", 46);
+    for (const l of [x,y])
+      await db.query("insert into registros(colecao,id,registro) values('pagamentos',$1,$2::jsonb)", [l.pagamento.id, JSON.stringify(l.pagamento)]);
+    await migration("20261212024100_rh_folha_mubi_vinculos");
+    const mapa = () => um("select rh_folha.codigos_comprovados(rodada) x from rh_folha.fila where competencia='2026-08'");
+    expect(await mapa()).toEqual({});
+    const encerrar = async (lote: unknown[]) => {
+      await db.exec("update rh_folha.fila set estado='aguardando',pagina=1,tentativas=0,referencia=null,paginas='{}',provas='[]',chamada=null where competencia='2026-08'");
+      const token = await autorizar();
+      await db.exec("set role service_role");
+      expect(await entregar(token, lote)).toBe(true);
+      await db.exec("reset role");
+    };
+    await encerrar([x]);
+    expect(await mapa()).toEqual({});
+    await encerrar([x,x]);
+    expect(await mapa()).toEqual({});
+    await encerrar([x,{ ...y, rotulo: "c".repeat(64) }]);
+    expect(await mapa()).toEqual({});
+    await encerrar([x,y,{ ...y, motivo: "revisar", detalhe: "conflito" }]);
+    expect(await mapa()).toEqual({});
+    await encerrar([x,y]);
+    expect(await mapa()).toMatchObject({ [codigo]: { ficha: "ficticia", rotulo } });
+    const novo = { ...pagamento("porcodigo", 93), porCodigo: true, codigo, rotulo };
+    const proximo = await autorizar();
+    await db.exec("update registros set registro=registro||'{\"manual\":true}'::jsonb where id='mubi-base1'");
+    expect(await mapa()).toEqual({});
+    await entregar(proximo,[novo]);
+    expect(await um("select count(*)::int x from registros where id='mubi-porcodigo'")).toBe(0);
+    await db.exec("update registros set registro=registro-'manual' where id='mubi-base1'");
+    await encerrar([x,y]);
+    await db.exec("update rh_folha.fila set estado='aguardando',pagina=1,tentativas=0,paginas='{}',referencia=null where competencia='2026-09'");
+    const autorizada = await autorizar();
+    expect(await entregar(autorizada, [novo])).toBe(true);
+    expect(await um("select count(*)::int x from registros where id='mubi-porcodigo'")).toBe(1);
+    expect(await um("select has_function_privilege('authenticated','rh_folha.codigos_comprovados(date)','execute') x")).toBe(false);
     expect(await um("select hora x from agenda where nome='rh-folha-mubi-diaria'")).toBe("0 8 * * *");
   } finally { await db.close(); }
 }, 30000);

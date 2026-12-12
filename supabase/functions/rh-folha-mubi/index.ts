@@ -1,7 +1,7 @@
 // Trabalhador dedicado. Sem rota de consulta, sem CORS e sem entrada de
 // dados financeiros por HTTP. Só uma reserva emitida pelo banco permite ler.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { avaliarTitulo, fichasPorTitulo, validarPagina, type PessoaFolha } from "../_shared/folhaDiaria.ts";
+import { avaliarTitulo, fichasPorTitulo, validarPagina, referenciaIndividual, type CodigoConfirmado, type PessoaFolha } from "../_shared/folhaDiaria.ts";
 import { codigoDoPlano, nomeDoPlano, tipoDoPlanoErp } from "../_shared/folhaTipos.ts";
 import { idGravado, idsAnteriores } from "../_shared/idPessoa.ts";
 import { decidirPaginacao } from "../_shared/paginacao.ts";
@@ -12,7 +12,7 @@ import { codigoDeReferencia, ehConfidencialEquivalente, equivalenciasDeContas } 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false, autoRefreshToken: false } });
 type Registro = Record<string, unknown>;
-type Reserva = { competencia: string; page: number; execucao: string; hoje: string };
+type Reserva = { competencia: string; page: number; execucao: string; hoje: string; codigos?: Record<string, CodigoConfirmado> };
 const texto = (v: unknown) => String(v ?? "").trim();
 function moeda(v: unknown) {
   const s = texto(v).replace(/R\$|\s/g, "");
@@ -75,8 +75,10 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
     const documentos = [...new Set([i.origem_cnpj, i.origem_cpf, i.origem_cpf_cnpj]
       .map(texto).filter(Boolean).map(d => d.replace(/\D/g, "") || "invalido"))];
     const origemIndividual = texto(i.origem_tipo).toLowerCase() === "colaborador";
+    const nomeOrigem = texto(i.origem).replace(/^colab\s*:\s*/i, "");
+    const ref = await referenciaIndividual(i, nomeOrigem, tarefa.codigos ?? {});
     const candidato = avaliarTitulo({
-      idMubi: texto(i.id), nome: texto(i.origem).replace(/^colab\s*:\s*/i, ""),
+      idMubi: texto(i.id), nome: nomeOrigem, fichaPorCodigo: ref?.ficha, rotuloDivergente: ref?.mudou,
       cpfCnpj: documentos[0] || null, conflitoDocumento: documentos.length > 1, origemIndividual,
       fichaDoTitulo: fichasAnteriores.get(texto(i.id)), planoContas, tipo: tipoDoPlanoErp(planoContas),
       descricao: [...new Set([texto(i.descricao), texto(i.despesa)].filter(Boolean))].join(" · "),
@@ -85,7 +87,8 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
       valorBaixado: moeda(i.valor_pagamento), valorTitulo: moeda(i.valor_titulo), contaFolha,
     }, pessoas, config, contexto);
     // Diagnóstico apenas de presença de chaves. Não copia o documento ou o ID de origem.
-    linhas.push({ ...candidato, origemIndividual, temCodigo: origemIndividual && [i.origem_id, i.id_origem, i.origem_codigo]
+    linhas.push({ ...candidato, codigo: ref?.codigo, rotulo: ref?.rotulo, porCodigo: !!ref?.ficha,
+      origemIndividual, temCodigo: origemIndividual && [i.origem_id, i.id_origem, i.origem_codigo]
       .some(v => /^[1-9]\d*$/.test(texto(v))), temCpf: documentos.some(d => d.length === 11) });
   }
   return linhas;

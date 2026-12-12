@@ -17,6 +17,9 @@ export type TituloDiario = {
   fichaDoTitulo?: string;
   conflitoDocumento?: boolean;
   origemIndividual?: boolean;
+  // O banco só fornece pares comprovados em vários títulos de agosto.
+  fichaPorCodigo?: string;
+  rotuloDivergente?: boolean;
 };
 type Contexto = { competencia: string; hoje: string; inicio: string; fim: string };
 const digitos = (s: string) => s.replace(/\D/g, "");
@@ -64,6 +67,7 @@ function identificar(l: TituloDiario, pessoas: PessoaFolha[], cfg: Config) {
   const origem = chave(l.nome);
   const vinculo = origem && !generica.test(origem) && cfg.vinculosMubi?.[origem];
   if (vinculo) indicios.push({ id: vinculo, via: "vinculo" });
+  if (l.fichaPorCodigo) indicios.push({ id: l.fichaPorCodigo, via: "vinculo" });
   if (l.fichaDoTitulo !== undefined) indicios.push({ id: l.fichaDoTitulo, via: "existente" });
   const alvo = indicios[0];
   if (!alvo?.id || indicios.some(i => i.id !== alvo.id)) return;
@@ -91,7 +95,7 @@ export function avaliarTitulo(l: TituloDiario, pessoas: PessoaFolha[], cfg: Conf
     || Math.round(l.valorBaixado * 100) !== Math.round(l.valorTitulo * 100)) return rever("valor");
   if (!dataValida(l.dataVencimento) || l.dataVencimento < ctx.inicio || l.dataVencimento > ctx.fim
     || !l.dataPagamento || !dataValida(l.dataPagamento) || l.dataPagamento > ctx.hoje) return rever("data");
-  if (l.conflitoDocumento) return rever("conflito");
+  if (l.conflitoDocumento || l.rotuloDivergente) return rever("conflito");
   const vinculo = identificar(l, pessoas, cfg);
   if (!vinculo) {
     if (l.cpfCnpj && digitos(l.cpfCnpj).length === 14) return rever("cnpj");
@@ -106,6 +110,28 @@ export function avaliarTitulo(l: TituloDiario, pessoas: PessoaFolha[], cfg: Conf
     dataPagamento: l.dataVencimento, pagoEm: l.dataPagamento, statusErp: status,
     descricao: [l.descricao, l.planoContas].filter(Boolean).join(" · "),
   } };
+}
+
+// A chave pertence ao cadastro individual do ERP. Ela é independente do
+// ID interno do RH. O nome só funciona como veto a troca de beneficiário.
+export type CodigoConfirmado = { ficha: string; rotulo: string };
+const hashOrigem = async (s: string) => {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+};
+
+export async function referenciaIndividual(i: Record<string, unknown>, nome: string, mapa: Record<string, CodigoConfirmado>) {
+  const origem = chave(nome);
+  if (String(i.origem_tipo ?? "").trim().toLowerCase() !== "colaborador" || !origem
+    || generica.test(origem) || origem.split(" ").length < 2) return;
+  const numeros = ["origem_id", "id_origem", "origem_codigo"].map(k => String(i[k] ?? "").trim())
+    .filter(v => /^[1-9]\d{0,17}$/.test(v));
+  if (new Set(numeros).size !== 1) return;
+  const campo = ["origem_id", "id_origem", "origem_codigo"].find(k => String(i[k] ?? "").trim() === numeros[0]);
+  const codigo = await hashOrigem("Colaborador:" + campo + ":" + numeros[0]);
+  const rotulo = await hashOrigem(origem);
+  const confirmada = mapa[codigo];
+  return { codigo, rotulo, ficha: confirmada?.ficha, mudou: !!confirmada && confirmada.rotulo !== rotulo };
 }
 
 export function validarPagina(dados: unknown, pagina: number, declarada: unknown, total: number, mais: boolean) {

@@ -1,6 +1,7 @@
+// @vitest-environment node
 // Exemplos inteiramente fictícios.
 import { describe, expect, it } from "vitest";
-import { avaliarTitulo, fichasPorTitulo, validarPagina, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
+import { avaliarTitulo, fichasPorTitulo, validarPagina, referenciaIndividual, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
 import { tipoDoPlanoErp } from "./tipoDoPlano";
 import { tipoDoPlanoErp as tipoDoServidor } from "../../supabase/functions/_shared/folhaTipos";
 
@@ -56,6 +57,22 @@ describe("lançamento diário da folha", () => {
     expect(ler({ conflitoDocumento: true })).toMatchObject({ detalhe: "conflito" });
     expect(ler({ valorBaixado: 1 })).toMatchObject({ detalhe: "valor" });
     expect(ler({ contaFolha: false })).toMatchObject({ detalhe: "conta" });
+  });
+  it("usa um código numérico validado, bloqueia troca de rótulo, documentos divergentes e origens coletivas", async () => {
+    const origem = { origem_tipo: "Colaborador", origem_id: 33 };
+    const ref = await referenciaIndividual(origem, "Ficha Modelo", {});
+    expect(ref?.codigo).toHaveLength(64);
+    expect(ref?.ficha).toBeUndefined();
+    const mapa = { [ref!.codigo]: { ficha: "uma", rotulo: ref!.rotulo } };
+    expect(await referenciaIndividual(origem, "Ficha Modelo", mapa)).toMatchObject({ ficha: "uma", mudou: false });
+    expect(await referenciaIndividual(origem, "Outra Ficha", mapa)).toMatchObject({ mudou: true });
+    expect(await referenciaIndividual({ ...origem, origem_codigo: 34 }, "Ficha Modelo", mapa)).toBeUndefined();
+    expect(await referenciaIndividual({ ...origem, origem_tipo: "Fornecedor" }, "Ficha Modelo", mapa)).toBeUndefined();
+    expect(await referenciaIndividual(origem, "Sem Credor", mapa)).toBeUndefined();
+    expect(await referenciaIndividual(origem, "Colaboradores", mapa)).toBeUndefined();
+    expect(ler({ fichaPorCodigo: "uma", cpfCnpj: null })).toMatchObject({ motivo: "seguro", pagamento: { colaboradorId: "uma" } });
+    expect(ler({ fichaPorCodigo: "outra" })).toMatchObject({ motivo: "revisar", detalhe: "conflito" });
+    expect(ler({ fichaPorCodigo: "uma", rotuloDivergente: true }).motivo).toBe("revisar");
   });
   it("protege a paginação e a classificação da tela", () => {
     expect(() => validarPagina([], 1, 1, 2, true)).toThrow();
