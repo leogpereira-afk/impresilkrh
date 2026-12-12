@@ -1,3 +1,4 @@
+import { PainelIndividual } from "@/components/custos/PainelIndividual";
 import { useAbaNaUrl } from "@/lib/useAbaNaUrl";
 import { AdicionaisAno } from "@/components/custos/AdicionaisAno";
 import { ConferenciaAno } from "@/components/custos/conferencia-ano";
@@ -14,7 +15,6 @@ import {
   Coins,
   ReceiptText,
   Layers,
-  UserCircle2,
   ShieldCheck,
   FileSpreadsheet,
   Plus,
@@ -47,7 +47,7 @@ import { diffAplicavel, mudouSobAPrevia, partesAplicadas, patchDeAplicacao, patc
 import { variacaoMensal, sinaisDaCompetencia, type Sinal, type Tom } from "@/lib/custosResumo";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, EmptyState, Progress } from "@/components/ui/misc";
+import { EmptyState, Progress } from "@/components/ui/misc";
 import { useDrill, DrillModal } from "@/components/ui/drilldown";
 import { Select, Campo, Input } from "@/components/ui/form";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
@@ -223,9 +223,8 @@ export default function Custos() {
   // já tinha saído). Sem isto a tela ficava numa pessoa que o seletor daquele
   // mês diz não existir — mostrando zero, que se lê como "não recebeu".
   useEffect(() => {
-    if (!colabId) return;
     const visivel = mostrarInativos ? [...ativosOrdenados, ...foraDoQuadroComLanc] : ativosOrdenados;
-    if (visivel.length > 0 && !visivel.some((c) => c.id === colabId)) setColabId(visivel[0].id);
+    if (!visivel.some((c) => c.id === colabId)) setColabId(visivel[0]?.id ?? "");
   }, [ativosOrdenados, foraDoQuadroComLanc, mostrarInativos, colabId]);
 
   const [comAdiantamento, setComAdiantamento] = useState<boolean>(true);
@@ -1472,24 +1471,10 @@ export default function Custos() {
   }
 
   const semPlano = competencias.length === 0;
-
-  return (
-    <div>
-      <PageHeader
-        title="Financeiro do RH"
-        description="Quanto custa cada colaborador e a equipe — folha real, rateio e encargos, mês a mês."
-      />
-
-      {/* ---------- Competência: vale para as três abas ----------
-          O seletor saiu de dentro da aba de colaboradores (06/09/2026): a mesma
-          competência serve o individual, o global e a sincronização, e um
-          seletor por aba obrigava a trocar o mês três vezes. Ao lado, o pior
-          sinal do mês responde "está atualizado?" sem sair da aba — os quatro
-          chips completos moram em Importação e conferência. */}
-      {/* Ano + chips de mês. A faixa não aparece em Viagens, que não usa
-          competência — uma faixa sobre uma aba que a ignora confunde. */}
-      {aba !== "viagens" && aba !== "adicionais" && (
-        <div className="mb-4 space-y-2">
+  // A análise individual tem período próprio. O seletor da folha se mantém
+  // junto ao demonstrativo mensal e segue compartilhado com as outras abas.
+  const faixaCompetencia = (
+    <div className="mb-4 space-y-2">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
             <div className="min-w-0 flex-1">
               <FaixaMeses competencias={competencias} ativa={compAtiva} onEscolher={setComp} info={infoDoMes} hoje={hojeIso} />
@@ -1576,7 +1561,16 @@ export default function Custos() {
             </section>
           )}
         </div>
-      )}
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title="Financeiro do RH"
+        description="Quanto custa cada colaborador e a equipe — folha real, rateio e encargos, mês a mês."
+      />
+
+      {aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
 
       <Tabs
         ativa={aba}
@@ -2185,97 +2179,32 @@ export default function Custos() {
               A aba é só do colaborador (pedido de 06/09/2026): a ficha do mês e
               o histórico dele. O que é de todos — folha geral, rateio, evolução
               — mudou para a aba Visão geral. */}
-          <section>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <UserCircle2 className="h-5 w-5 text-brand" />
-              <h2 className="text-base font-semibold text-brand-ink">Custo individual por colaborador</h2>
-              <div className="ml-auto">
-                <SegToggle
-                  opcoes={[{ v: false, label: `Quadro de ${compLabel(compAtiva)} (${ativosOrdenados.length})` }, { v: true, label: `Com quem saiu (${ativosOrdenados.length + foraDoQuadroComLanc.length})` }]}
-                  valor={mostrarInativos}
-                  onChange={(v) => {
-                    setMostrarInativos(v);
-                    // Escondeu os inativos com um inativo selecionado? Volta
-                    // para o primeiro do quadro — senão a tela mostra alguém
-                    // que o seletor diz não existir.
-                    if (!v && colabId && !ativosOrdenados.some((c) => c.id === colabId)) {
-                      setColabId(ativosOrdenados[0]?.id ?? "");
-                    }
-                  }}
-                />
-              </div>
-            </div>
-
+          <PainelIndividual
+            pessoa={colabSel} pessoas={navegaveis} pagamentos={pagamentos as Pagamento[]} competencia={compAtiva}
+            hoje={new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"})}
+            cargo={colabSel?d.nomeCargo(colabSel):""} area={colabSel?d.nomeArea(colabSel.areaId):""}
+            nivel={colabSel?d.nomeNivel(colabSel.nivelId):""} foto={d.fotoColab(colabId)}
+            situacao={colabSel?d.nomeStatus(colabSel.statusId):""} incluirInativos={mostrarInativos}
+            foraDoQuadro={!!colabSel&&!ativosOrdenados.some(c=>c.id===colabId)}
+            selecionar={setColabId} avancar={irColab} pendentes={incompletas}
+            incluir={v=>{
+              setMostrarInativos(v);
+              if (!v && !ativosOrdenados.some(c=>c.id===colabId)) setColabId(ativosOrdenados[0]?.id??"");
+            }}
+            abrirMes={mes=>{
+              if(!competencias.includes(mes)) { toast("Competência indisponível para conferência.", "info"); return; }
+              if(!quadroDoMes(d.colaboradores,mes,pagamentos as Pagamento[]).some(c=>c.id===colabId)) setMostrarInativos(true);
+              setComp(mes);
+              document.getElementById("demonstrativo-mensal")?.scrollIntoView({block:"start"});
+            }}
+          />
+          <section id="demonstrativo-mensal" className="scroll-mt-20">
+            <h2 className="mb-3 text-base font-semibold text-brand-ink">Conferência mensal por competência</h2>
+            {faixaCompetencia}
             <Card idPersistencia="custos:individual">
-              <CardHeader
-                // A tela DIZ quando a pessoa está fora do quadro (Inativo,
-                // Direção…) em vez de fingir que é ativa — pedido de 01/08.
-                title={
-                  colabSel && !ativosOrdenados.some((c) => c.id === colabSel.id)
-                    ? `Colaborador · ${d.nomeStatus(colabSel.statusId)}`
-                    : "Pessoa no período"
-                }
-                subtitle={`Folha real de ${compLabelLongo(compAtiva)}`}
-                icon={<Users className="h-5 w-5" />}
-                action={
-                  <div className="flex min-w-0 max-w-full items-center gap-1.5">
-                    {/* A foto sai do cadastro (fotoDataUrl) — dá rosto ao número
-                        e denuncia na hora se o mês aberto é da pessoa errada. */}
-                    <Avatar nome={colabSel?.nome ?? "?"} foto={d.fotoColab(colabId)} size="sm" className="mr-1" />
-                    <button
-                      type="button"
-                      onClick={() => irColab(-1)}
-                      disabled={navegaveis.length < 2}
-                      className="btn-outline h-9 w-9 shrink-0 p-0 disabled:opacity-40"
-                      aria-label="Colaborador anterior"
-                      title="Colaborador anterior"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <Select
-                      aria-label="Pessoa do demonstrativo"
-                      value={colabId}
-                      onChange={(e) => setColabId(e.target.value)}
-                      className="h-9 min-w-0 max-w-[18rem] py-0 text-sm"
-                    >
-                      {navegaveis.length === 0 && <option value="">Sem colaboradores</option>}
-                      <optgroup label={`Quadro de ${compLabel(compAtiva)}`}>
-                        {ativosOrdenados.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.nome}
-                          </option>
-                        ))}
-                      </optgroup>
-                      {/* Quem saiu (ou está fora do quadro) mas tem folha: só
-                          aparece com o seletor "Com inativos" ligado — mas se a
-                          pessoa selecionada É inativa, a opção dela fica para o
-                          Select não apontar para o vazio. */}
-                      {mostrarInativos && foraDoQuadroComLanc.length > 0 && (
-                        <optgroup label="Fora do quadro (com lançamentos)">
-                          {foraDoQuadroComLanc.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.nome} · {d.nomeStatus(c.statusId)}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {!mostrarInativos && colabSel && !ativosOrdenados.some((c) => c.id === colabSel.id) && (
-                        <option value={colabSel.id}>{colabSel.nome} · {d.nomeStatus(colabSel.statusId)}</option>
-                      )}
-                    </Select>
-                    <button
-                      type="button"
-                      onClick={() => irColab(1)}
-                      disabled={navegaveis.length < 2}
-                      className="btn-outline h-9 w-9 shrink-0 p-0 disabled:opacity-40"
-                      aria-label="Próximo colaborador"
-                      title="Próximo colaborador"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                }
-              />
+              <CardHeader title={"Lançamentos de "+compLabelLongo(compAtiva)}
+                subtitle={colabSel ? colabSel.nome+" · ID "+(idDaPessoa(colabSel)??"a conferir") : "Sem colaborador selecionado"}
+                icon={<Users className="h-5 w-5"/>}/>
               <CardBody>
                 {/* Controles */}
                 <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
