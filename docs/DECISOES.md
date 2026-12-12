@@ -102,3 +102,7 @@ O dono pediu atualizar os pagamentos e delimitou no chat “Atualizar só de ago
 ## D-024 · 12/12/2026 · Adicionais e consulta anual do Mubisys
 
 O dono autorizou no chat publicar a visão de 2026 e ampliar as gravações seguras para janeiro de 2026. Substitui o início da D-023. Mantém a leitura do ERP e a execução diária às 5h de Brasília, com as proteções e o histórico das D-022 e D-023. O total dos adicionais por data de baixa fica separado da folha por competência. A consulta de caixa não pode lançar uma despesa em uma ficha. Nas importações do primeiro semestre que já têm título do ERP sob a chave local da planilha, a confirmação exige também o código individual comprovado na rodada e a correspondência integral da D-023. Preserva a chave e o conteúdo original, acrescentando apenas estado e data da baixa. As demais correções continuam sujeitas à D-005. Registrado por Codex.
+
+## D-025 · 12/12/2026 · Painel de ganhos e custos por pessoa
+
+No chat do RH o dono pediu a evolução mensal, semestral e anual por colaborador, com salário, adicionais e custo com impostos. Confirmou “Sim, pode publicar o painel” após os testes. Aplicada no Financeiro do RH, aba Por pessoa. A mudança é de consulta e mantém os acessos existentes, os lançamentos e a rotina do Mubi das D-022 a D-024. Registro de Codex em [Painel individual](2026-12-12-painel-individual.md).
