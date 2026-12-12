@@ -1,7 +1,8 @@
 // Trabalhador dedicado. Sem rota de consulta, sem CORS e sem entrada de
 // dados financeiros por HTTP. Só uma reserva emitida pelo banco permite ler.
+import { baixasDoTitulo, periodoAdicionais, type MovimentoAdicional } from "../_shared/adicionais.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { avaliarTitulo, fichasPorTitulo, validarPagina, referenciaIndividual, type CodigoConfirmado, type PessoaFolha } from "../_shared/folhaDiaria.ts";
+import { avaliarTitulo, fichasPorTitulo, importacoesDoMes, validarPagina, referenciaIndividual, type CodigoConfirmado, type PessoaFolha } from "../_shared/folhaDiaria.ts";
 import { codigoDoPlano, nomeDoPlano, tipoDoPlanoErp } from "../_shared/folhaTipos.ts";
 import { idGravado, idsAnteriores } from "../_shared/idPessoa.ts";
 import { decidirPaginacao } from "../_shared/paginacao.ts";
@@ -12,7 +13,7 @@ import { codigoDeReferencia, ehConfidencialEquivalente, equivalenciasDeContas } 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false, autoRefreshToken: false } });
 type Registro = Record<string, unknown>;
-type Reserva = { competencia: string; page: number; execucao: string; hoje: string; codigos?: Record<string, CodigoConfirmado> };
+type Reserva = { caixa?: boolean; competencia: string; page: number; execucao: string; hoje: string; codigos?: Record<string, CodigoConfirmado> };
 const texto = (v: unknown) => String(v ?? "").trim();
 function moeda(v: unknown) {
   const s = texto(v).replace(/R\$|\s/g, "");
@@ -38,6 +39,7 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
     admin.from("perfis").select("colaborador_id").eq("perfil", "ADMIN_RH"),
     registros("pagamentos", tarefa.competencia),
   ]);
+  const importacoes = importacoesDoMes(pagamentos, tarefa.competencia);
   const fichasAnteriores = fichasPorTitulo(pagamentos, tarefa.competencia);
   if (!cfg.data?.config || cfg.error || !fichas.length || gestores.error) throw new Error("Cadastro indisponível");
   const config = cfg.data.config;
@@ -63,6 +65,7 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
   const deFolha = (c: string) => /^2\.(1\.|3\.2\.[12](\.|$)|11\.1(\.|$))/.test(c);
   const contexto = { competencia: tarefa.competencia, hoje: tarefa.hoje, inicio, fim };
   const linhas = [];
+  const baixas: MovimentoAdicional[] = [];
   for (const i of itens) {
     const planoContas = texto(i.plano_contas);
     const codigo = codigoDoPlano(planoContas);
@@ -71,27 +74,34 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
     const sigilosa = ehConfidencialEquivalente({ codigo, nome }, ["2.14"], eq)
       || contaApontadaAoSocio({ codigo, nome, equivaleA }, config.vinculosSocioConta ?? {});
     const contaFolha = deFolha(codigo) || deFolha(equivaleA ?? "");
+    if (tarefa.caixa) {
+      if (!sigilosa) baixas.push(...baixasDoTitulo(i, inicio, fim));
+      continue;
+    }
     if (!incluirPagamentoNaConferencia(i, referencias, contaFolha, sigilosa)) continue;
     const documentos = [...new Set([i.origem_cnpj, i.origem_cpf, i.origem_cpf_cnpj]
       .map(texto).filter(Boolean).map(d => d.replace(/\D/g, "") || "invalido"))];
     const origemIndividual = texto(i.origem_tipo).toLowerCase() === "colaborador";
     const nomeOrigem = texto(i.origem).replace(/^colab\s*:\s*/i, "");
-    const ref = await referenciaIndividual(i, nomeOrigem, tarefa.codigos ?? {});
+    const legado = importacoes.get(texto(i.id));
+    const usaCodigo = !!legado || tarefa.competencia > "2026-08";
+    const ref = await referenciaIndividual(i, nomeOrigem, usaCodigo ? tarefa.codigos ?? {} : {});
     const candidato = avaliarTitulo({
       idMubi: texto(i.id), nome: nomeOrigem, fichaPorCodigo: ref?.ficha, rotuloDivergente: ref?.mudou,
       cpfCnpj: documentos[0] || null, conflitoDocumento: documentos.length > 1, origemIndividual,
-      fichaDoTitulo: fichasAnteriores.get(texto(i.id)), planoContas, tipo: tipoDoPlanoErp(planoContas),
+      fichaDoTitulo: legado && ref?.ficha ? legado.ficha : fichasAnteriores.get(texto(i.id)),
+      planoContas, tipo: tipoDoPlanoErp(planoContas),
       descricao: [...new Set([texto(i.descricao), texto(i.despesa)].filter(Boolean))].join(" · "),
       dataVencimento: texto(i.data_vencimento).slice(0, 10),
       dataPagamento: texto(i.data_pagamento).slice(0, 10) || null, status: texto(i.status),
       valorBaixado: moeda(i.valor_pagamento), valorTitulo: moeda(i.valor_titulo), contaFolha,
     }, pessoas, config, contexto);
     // Diagnóstico apenas de presença de chaves. Não copia o documento ou o ID de origem.
-    linhas.push({ ...candidato, codigo: ref?.codigo, rotulo: ref?.rotulo, porCodigo: !!ref?.ficha,
+    linhas.push({ ...candidato, legado: legado?.id, codigo: ref?.codigo, rotulo: ref?.rotulo, porCodigo: !!ref?.ficha,
       origemIndividual, temCodigo: origemIndividual && [i.origem_id, i.id_origem, i.origem_codigo]
       .some(v => /^[1-9]\d*$/.test(texto(v))), temCpf: documentos.some(d => d.length === 11) });
   }
-  return linhas;
+  return tarefa.caixa ? baixas : linhas;
 }
 
 // Ignora sempre o corpo. O chamador nunca escolhe URL, página ou competência.
@@ -111,10 +121,11 @@ export async function processar(req: Request) {
     const base = Deno.env.get("MUBI_BASE_URL") ?? "https://api.mubisys.com/api";
     if (!chave || !token || new URL(base).protocol !== "https:") throw new Error("Integração ausente");
     const [ano, mes] = tarefa.competencia.split("-").map(Number);
-    const inicio = tarefa.competencia + "-16";
-    const fim = new Date(Date.UTC(ano, mes, 15)).toISOString().slice(0, 10);
-    const params = new URLSearchParams({ filtrodata: "VENCIMENTO", datainicial: inicio, datafinal: fim,
-      status: "TODOS", page: String(tarefa.page), per_page: "500" });
+    const { inicio, fim } = tarefa.caixa ? periodoAdicionais(tarefa.competencia, tarefa.hoje) : {
+      inicio: tarefa.competencia + "-16", fim: new Date(Date.UTC(ano, mes, 15)).toISOString().slice(0, 10),
+    };
+    const params = new URLSearchParams({ filtrodata: tarefa.caixa ? "PAGAMENTO" : "VENCIMENTO",
+      datainicial: inicio, datafinal: fim, status: tarefa.caixa ? "PAGO" : "TODOS", page: String(tarefa.page), per_page: "500" });
     const resposta = await fetch(base.replace(/\/$/, "") + "/" + encodeURIComponent(chave) + "/contas-pagar?" + params, {
       method: "GET", headers: { Accept: "application/json", "Access-Token": token },
       redirect: "error", signal: AbortSignal.timeout(85000),
@@ -134,7 +145,7 @@ export async function processar(req: Request) {
     fase = "cadastros";
     const linhas = await conferir(itens, tarefa, inicio, fim);
     fase = "gravacao";
-    const { data, error } = await admin.rpc("rh_folha_entregar", {
+    const { data, error } = await admin.rpc(tarefa.caixa ? "rh_adicionais_entregar" : "rh_folha_entregar", {
       p_execucao: tarefa.execucao, p_linhas: linhas, p_mais: temMais,
       p_assinatura: Array.from(hash, b => b.toString(16).padStart(2, "0")).join(""),
     });

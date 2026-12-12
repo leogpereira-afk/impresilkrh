@@ -211,5 +211,97 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     await db.exec("select rh_folha.iniciar()");
     expect(await um("select count(*) x from envios")).toBe(enviosAntes);
     expect(await um("select hora x from agenda where nome='rh-folha-mubi-diaria'")).toBe("0 8 * * *");
+
+    await db.exec("reset role; update rh_folha.fila set estado='concluida',chamada=null,execucao=null");
+    await migration("20261212104000_rh_adicionais_anuais");
+    await expect(db.query("select rh_folha.conciliar('2025-12','[]')")).rejects.toThrow(/período/);
+    await migration("20261212104100_rh_adicionais_agenda");
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-01");
+    const janeiro = {...pagamento("jan",34).pagamento,competencia:"2026-01",dataPagamento:"2026-01-20",pagoEm:"2026-01-21"};
+    const jan = {idMubi:"jan",motivo:"seguro",pagamento:janeiro};
+    const nota = {id:"51",verba:"bonus",codigo:"2.1.14.6",centavos:3400,dia:"2026-01-21",
+      vencimento:"2026-01-20",dre:true};
+    const caixa = (id: string, linhas: unknown[], mais=false, pag="p1") =>
+      um<boolean>("select rh_adicionais_entregar($1,$2::jsonb,$3,$4) x",[id,JSON.stringify(linhas),mais,pag]);
+    expect(await um("select has_function_privilege('anon','public.rh_adicionais_ano(integer)','EXECUTE') x")).toBe(false);
+    expect(await um("select has_function_privilege('authenticated','public.rh_adicionais_entregar(uuid,jsonb,boolean,text)','EXECUTE') x")).toBe(false);
+    const reservaJan=await autorizar();
+    await db.exec("set role service_role");
+    expect(await caixa(reservaJan,[nota])).toBe(false);
+    expect(await entregar(reservaJan,[jan])).toBe(true);
+    await db.exec("reset role");
+    expect(await um("select estado x from rh_folha.fila where competencia='2026-01'")).toBe("enviada");
+    const consultaJan=await autorizar();
+    const gravacoes=await contar("pagamentos");
+    expect(await um("select caixa x from rh_folha.fila where competencia='2026-01'")).toBe(true);
+    await db.exec("set role service_role");
+    expect(await entregar(consultaJan,[jan])).toBe(false);
+    await expect(caixa(consultaJan,[{...nota,nome:"omitido"}])).rejects.toThrow(/inválido/);
+    await expect(caixa(consultaJan,[{...nota,codigo:"2.14.6"}])).rejects.toThrow(/inválido/);
+    await expect(caixa(consultaJan,[{...nota,dia:"2026-02-01"}])).rejects.toThrow(/inválido/);
+    expect(await caixa(consultaJan,[nota],true)).toBe(true);
+    expect(await caixa(consultaJan,[nota])).toBe(false);
+    await db.exec("reset role");
+    const lista = () => um("select rh_adicionais_ano(2026) x");
+    expect((await lista())?.[0]).toMatchObject({dados:null});
+    const prox=await autorizar();
+    await expect(caixa(prox,[nota],false,"p2")).rejects.toThrow(/repetida/);
+    expect(await caixa(prox,[],false,"p2")).toBe(true);
+    expect((await lista())?.[0]).toMatchObject({estado:"concluida",dados:{linhas:[nota]}});
+    expect(await contar("pagamentos")).toBe(gravacoes);
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-02");
+    expect(await um("select resumo->>'novos' x from rh_folha.fila where competencia='2026-01'")).toBe("1");
+    expect(await um("select rh_folha.conciliar('2026-01',$1::jsonb)->>'iguais' x",[JSON.stringify([jan])])).toBe("1");
+    expect(await um("select rh_folha.conciliar('2026-01',$1::jsonb)->>'divergencias' x",
+      [JSON.stringify([{...jan,pagamento:{...janeiro,valor:35}}])])).toBe("1");
+    await db.exec("update perfis set ativo=false");
+    expect(await lista()).toEqual([]);
+    await db.exec("update perfis set ativo=true,perfil='GESTOR'");
+    expect(await lista()).toEqual([]);
+    await db.exec("update perfis set perfil='ADMIN_RH'; update config_global set config='{ \"vinculosSocioConta\":{} }'");
+    expect((await lista())?.[0]).toMatchObject({dados:null});
+
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null,execucao=null,caixa=false,provas='[]'");
+    await migration("20261212105700_rh_adicionais_importacoes");
+    await db.exec("update rh_folha.fila set estado='aguardando' where competencia in ('2026-08','2026-01')");
+    await db.exec("select rh_folha.disparar()");
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-08");
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null,execucao=null");
+    // Os títulos históricos não servem para comprovar sua própria origem.
+    await db.exec(`update rh_folha.fila set referencia=rh_folha.referencia(),
+      rodada=((now() at time zone 'America/Sao_Paulo')-interval '5 hours')::date`);
+    await db.query("update rh_folha.fila set provas=rh_folha.provas_do_mes(competencia,$1::jsonb) where competencia='2026-08'",
+      [JSON.stringify([x,y])]);
+    expect(await mapa()).toMatchObject({ [codigo]: { ficha: "ficticia", rotulo } });
+    await migration("20261212105800_rh_adicionais_reconferir");
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-01");
+    const migrado = (id: string, n: number) => ({
+      legado: id, idMubi: String(n), codigo, rotulo, origemIndividual:true, porCodigo:true, motivo:"seguro",
+      pagamento:{...janeiro,id:"mubi-"+n,idMubi:String(n),casadoPor:"vinculo",valor:n,descricao:"Sem alteração"},
+    });
+    const validos = [migrado("pg_mig_1",71),migrado("pg_up_abc_1",72)];
+    const excluidos = [migrado("pg_man_1",73),{...migrado("pg_mig_4",74),porCodigo:false},
+      {...migrado("pg_mig_5",75),rotulo:"c".repeat(64)},migrado("pg_mig_6",76),migrado("pg_mig_7",77),
+      migrado("pg_mig_8",78),migrado("pg_mig_9",79),migrado("pg_mig_10",80)];
+    for (const l of [...validos,...excluidos]) {
+      if (l.idMubi==="80") continue;
+      const anterior = {...l.pagamento,id:l.legado,statusErp:undefined,pagoEm:undefined,casadoPor:undefined,
+        descricao:"Texto original",manual:l.idMubi==="76",tipoTravado:l.idMubi==="77",
+        valor:l.idMubi==="78" ? 3 : l.pagamento.valor};
+      await db.query("insert into registros(colecao,id,registro) values('pagamentos',$1,$2::jsonb)",[l.legado,JSON.stringify(anterior)]);
+      if (l.idMubi==="79") await db.query("insert into registros(colecao,id,registro) values('pagamentos','repetido',$1::jsonb)",[JSON.stringify(anterior)]);
+    }
+    const quantidade = await contar("pagamentos");
+    const exec = await autorizar();
+    await db.exec("set role service_role");
+    expect(await entregar(exec,[...validos,...excluidos])).toBe(true);
+    await db.exec("reset role");
+    expect(await contar("pagamentos")).toBe(quantidade);
+    expect(await um("select resumo->>'atualizados' x from rh_folha.fila where competencia='2026-01'")).toBe("2");
+    for (const l of validos) expect(await um("select registro x from registros where id=$1",[l.legado]))
+      .toMatchObject({id:l.legado,idMubi:l.idMubi,pagoEm:janeiro.pagoEm,statusErp:"PAGO",descricao:"Texto original"});
+    for (const l of excluidos) expect(await um("select coalesce(registro->>'statusErp','') x from registros where id=$1",[l.legado]) || "").toBe("");
+    expect(await um("select count(*)::int x from registros where colecao='recuperacoesFolha' and registro->'tocados' @> '[{\"id\":\"pg_mig_1\"}]'")).toBe(1);
+    expect(await um("select rh_folha.conciliar('2026-01',$1::jsonb)->>'iguais' x",[JSON.stringify(validos)])).toBe("2");
   } finally { await db.close(); }
 }, 30000);

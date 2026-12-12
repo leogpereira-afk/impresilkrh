@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Exemplos inteiramente fictícios.
 import { describe, expect, it } from "vitest";
-import { avaliarTitulo, fichasPorTitulo, validarPagina, referenciaIndividual, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
+import { avaliarTitulo, fichasPorTitulo, importacoesDoMes, validarPagina, referenciaIndividual, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
 import { tipoDoPlanoErp } from "./tipoDoPlano";
 import { tipoDoPlanoErp as tipoDoServidor } from "../../supabase/functions/_shared/folhaTipos";
 
@@ -40,6 +40,19 @@ describe("lançamento diário da folha", () => {
       { dataVencimento: "2026-09-31" }, { valorBaixado: 0 }, { valorBaixado: 14 }, { idMubi: "" },
       { tipo: "Outros" }, { contaFolha: false }]) expect(ler(caso).motivo).toBe("revisar");
   });
+  it("identifica só a chave original de uma importação do semestre, sem autorizar por ela", () => {
+    const mes = "2026-03";
+    const l = { id: "pg_mig_2", idMubi: "41", colaboradorId: "uma", competencia: mes };
+    expect(importacoesDoMes([l], mes).get("41")).toEqual({ id: l.id, ficha: "uma" });
+    expect(importacoesDoMes([{...l,id:"pg_up_teste_2"}], mes).size).toBe(1);
+    expect(importacoesDoMes([l,l], mes).size).toBe(0);
+    expect(importacoesDoMes([{...l,competencia:"2026-07"}],"2026-07").size).toBe(0);
+    for (const incerto of [{id:"pg_man_1"}, {id:"outra"}, {manual:true}, {tipoTravado:true}, {_apagado:true}, {competencia:"2025-12"}])
+      expect(importacoesDoMes([{...l,...incerto}], mes).size).toBe(0);
+    expect(ler({ cpfCnpj:null, fichaDoTitulo:fichasPorTitulo([l],mes).get("41") })).toMatchObject({ motivo:"revisar" });
+    expect(ler({ cpfCnpj:null, fichaPorCodigo:"outra", fichaDoTitulo:l.colaboradorId })).toMatchObject({ motivo:"revisar" });
+  });
+
   it("conserva a ligação do próprio título sem usar nomes ou outras competências", () => {
     const legado = { id: "mubi-teste", idMubi: "teste", colaboradorId: "uma", competencia: "2026-08" };
     const mapear = (itens: Record<string, unknown>[]) => fichasPorTitulo(itens, "2026-08").get("teste");

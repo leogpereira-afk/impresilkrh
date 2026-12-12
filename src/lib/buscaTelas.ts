@@ -107,6 +107,7 @@ export function destinosDaBusca(telas: readonly TelaBuscavel[], master = false):
   for (const t of telas) {
     destinos.push({ ...t, href: t.href === '/custos' ? '/custos?aba=global' : t.href === '/ponto' ? '/ponto?aba=ponto' : t.href });
     const filhos: { aba: string; label: string; apelidos: string[] }[] = t.href === '/custos' ? [
+      {aba:'adicionais',label:'Adicionais do ano',apelidos:['penduricalhos','honorários adicionais','comissões','bônus','horas extras']},
       {aba:'custos',label:'Pagamentos por pessoa',apelidos:['pessoa','recebimentos']},
       {aba:'sync',label:'Importação e conferência',apelidos:['sincronizacao','importar','erp','mubisys']},
       {aba:'relatorios',label:'Relatórios financeiros',apelidos:['financeiro','relatorio de pagamentos']},

@@ -403,7 +403,7 @@ describe("conta que ninguém reconhece", () => {
      lê a descrição além da conta. Afirmar um tipo só — e que todos ficam em
      "Outros" — é a tela falando do que não mediu. */
   it("o detalhe lista os tipos que existem no grupo, e só conta os que estão em Outros", () => {
-    const conta = "2.1.11-Honorários Adicionais";
+    const conta = "2.1.99-Verba nova";
     const ps = [
       pg({ id: "d1", tipo: "Adiantamento", valor: 1000, descricao: `Adiantamento · ${conta}` }),
       pg({ id: "d2", tipo: "Outros", valor: 2000, descricao: `Hora extra · ${conta}` }),
@@ -417,17 +417,24 @@ describe("conta que ninguém reconhece", () => {
 
   const HOJE = new Date(2026, 8, 14);
   it("uma linha por CONTA, não por lançamento", () => {
-    // O contador renomeou 2.1.11 (era Horas Extras) para "Honorários
-    // Adicionais": 184 lançamentos de uma vez, todos pedindo a mesma decisão.
     const na = (id: string, valor: number, comp: string, texto: string) =>
-      pg({ id, valor, competencia: comp, tipo: "Outros", descricao: `${texto} · 2.1.11-Honorários Adicionais` });
+      pg({ id, valor, competencia: comp, tipo: "Outros", descricao: `${texto} · 2.1.99-Verba nova` });
     const ps = [na("h1", 100, "2026-01", "HORA EXTRA"), na("h2", 200, "2026-02", "Hora extra 100%"), na("h3", 300, "2026-03", "PLANTÃO")];
     const r = achado(auditarLancamentos(ps, [ana], { hoje: HOJE }), "conta-desconhecida");
     expect(r).toHaveLength(1);
     expect(r[0].valor).toBe(600);
     expect(r[0].pagamentoIds).toHaveLength(3);
-    expect(r[0].titulo).toContain("2.1.11-Honorários Adicionais");
+    expect(r[0].titulo).toContain("2.1.99-Verba nova");
     expect(r[0].detalhe).toContain("HORA EXTRA");
+  });
+
+  it("reconhece honorários sem detalhamento no plano antigo e no atual", () => {
+    const ps = ["2.1.11", "2.1.14"].map((codigo, i) =>
+      pg({ id: "ad" + i, tipo: "Honorários adicionais", descricao: `Verba · ${codigo}-Honorários Adicionais` })
+    );
+    const r = auditarLancamentos(ps, [ana], { hoje: HOJE });
+    expect(achado(r, "conta-desconhecida")).toHaveLength(0);
+    expect(achado(r, "classificacao")).toHaveLength(0);
   });
 
   it("duas contas desconhecidas viram duas linhas", () => {

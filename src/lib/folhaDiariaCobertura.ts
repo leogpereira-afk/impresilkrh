@@ -6,10 +6,12 @@ import { quadroDoMes } from "./quadroNoMes";
 import { ehSocio } from "./societario";
 import type { MesDiario } from "./folhaDiaria";
 
+export const INICIO_FOLHA_DIARIA = "2026-01";
+
 // Um título do ERP sem confirmação não é um lançamento legado de planilha.
 // A coleção de origem permanece íntegra para a prévia, a edição e o desfazer.
 export function baixaIndefinida(p: Pagamento) {
-  if (p.competencia < "2026-08" || !ehDoMubi(p) || ehManual(p)) return false;
+  if (p.competencia < INICIO_FOLHA_DIARIA || !ehDoMubi(p) || ehManual(p)) return false;
   if (!p.statusErp?.trim()) return true;
   if (!tituloPago(p.statusErp)) return false;
   const dia = p.pagoEm || "";

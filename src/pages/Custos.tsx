@@ -1,4 +1,5 @@
 import { useAbaNaUrl } from "@/lib/useAbaNaUrl";
+import { AdicionaisAno } from "@/components/custos/AdicionaisAno";
 import { ConferenciaAno } from "@/components/custos/conferencia-ano";
 import { competenciasDoAno } from "@/lib/conferenciaSincronizacao";
 import { respostaDoHistorico } from "@/lib/historicoMubiPrevia";
@@ -92,7 +93,7 @@ import { buscarPlanoCompleto, compararPlano, competenciaEhDoContador, mesclarPla
 import { enviarColecao, apagarRegistrosNuvem, enviarConfigNuvem } from "@/lib/sync";
 import { emLote, registrarAcaoManual } from "@/lib/auditoria";
 import { idDaPessoa, idPessoa } from "@/lib/identidade";
-import { baixaIndefinida, coberturaFolha, historicoRecebido, pagoNaFolha, recebidoNaFolha } from "@/lib/folhaDiariaCobertura";
+import { INICIO_FOLHA_DIARIA, baixaIndefinida, coberturaFolha, historicoRecebido, pagoNaFolha, recebidoNaFolha } from "@/lib/folhaDiariaCobertura";
 import type {
   ClassificacaoConta,
   ClasseCusto,
@@ -121,7 +122,7 @@ const TOM_CLASSES: Record<Tom, string> = {
 let ultimaFalhaMubi: { competencia: string; em: number } | null = null;
 const ESPERA_APOS_FALHA_MS = 30 * 60 * 1000;
 
-const ABAS = ["custos", "global", "encargos", "societarias", "relatorios", "sync", "viagens"];
+const ABAS = ["custos", "global", "adicionais", "encargos", "societarias", "relatorios", "sync", "viagens"];
 
 export default function Custos() {
   const sessao = useSessao();
@@ -683,7 +684,7 @@ export default function Custos() {
   // abertura, respeitando o intervalo de 6 horas para a mesma competência.
   const jaBuscouRef = useRef(false);
   useEffect(() => {
-    if (jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
+    if (aba === "adicionais" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
     if (diaria.some(m => m.competencia === compAtiva && m.estado !== "falha")) {
       jaBuscouRef.current = true;
       return;
@@ -700,7 +701,7 @@ export default function Custos() {
     setCompMubi(compAtiva);
     void buscarDoMubi(compAtiva, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compAtiva, sessao, diaria]);
+  }, [compAtiva, sessao, diaria, aba]);
 
   // PLANO DE CONTAS SOZINHO (pedido do Léo, 07/09/2026: "se resolve na
   // sincronização automática"). Ao abrir um mês que tem folha e não tem plano
@@ -710,7 +711,7 @@ export default function Custos() {
   // uma tentativa por mês a cada 6 horas; falha fica quieta e espera.
   const planoAutoRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!compAtiva || !podeGerir(sessao) || buscandoPlano) return;
+    if (aba === "adicionais" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
     if (planoAutoRef.current.has(compAtiva)) return;
     const temFolha = (pagamentos as Pagamento[]).some((p) => p.competencia === compAtiva);
     const temPlano = (planoContas as ContaPlano[]).some((p) => p.competencia === compAtiva);
@@ -720,7 +721,7 @@ export default function Custos() {
     planoAutoRef.current.add(compAtiva);
     void puxarPlanoDoErpEmSilencio(compAtiva);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compAtiva, sessao, pagamentos, planoContas]);
+  }, [compAtiva, sessao, pagamentos, planoContas, aba]);
 
   // Vincula um nome do ERP a um colaborador e REFAZ a prévia na hora, com o
   // pagamento já no lugar certo. O vínculo fica guardado (e sobe para a nuvem):
@@ -1070,6 +1071,10 @@ export default function Custos() {
     const socios = new Set(d.colaboradores.filter((c: Colaborador) => ehSocio(c)).map((c: Colaborador) => c.id));
     return (p: Pagamento) => socios.has(p.colaboradorId);
   }, [d.colaboradores]);
+  const historicoEquipe = useMemo(() => {
+    const ids = new Set(d.colaboradores.filter((c: Colaborador) => !ehSocio(c)).map((c: Colaborador) => c.id));
+    return (pagamentos as Pagamento[]).filter(p => ids.has(p.colaboradorId));
+  }, [d.colaboradores, pagamentos]);
   const pagamentosDaEquipe = useMemo(() => (pagamentos as Pagamento[]).filter((p) => !ehDeSocio(p) && !baixaIndefinida(p)), [pagamentos, ehDeSocio]);
   const pagsDoMes = useMemo(() => pagamentosDaEquipe.filter((p: Pagamento) => p.competencia === compAtiva && tituloPago(p.statusErp)), [pagamentosDaEquipe, compAtiva]);
   const pagsSocietariosDoMes = useMemo(
@@ -1177,13 +1182,13 @@ export default function Custos() {
       if (m.estado !== "concluida" || m.resumo.revisar || m.resumo.abertos) meses.add(m.competencia);
     }
     for (const p of pagamentos as Pagamento[]) {
-      if (p.competencia >= "2026-08" && !ehDeSocio(p) && !pagoNaFolha(p)) meses.add(p.competencia);
+      if (p.competencia >= INICIO_FOLHA_DIARIA && !ehDeSocio(p) && !pagoNaFolha(p)) meses.add(p.competencia);
     }
     return meses;
   }, [diaria, pagamentos, ehDeSocio]);
-  const semComparacao = compAtiva >= "2026-08" && (cobertura.parcial || conferencia.estado !== "completa" || anteriorIncompleto
+  const semComparacao = compAtiva >= INICIO_FOLHA_DIARIA && (cobertura.parcial || conferencia.estado !== "completa" || anteriorIncompleto
     || !!(variacao.compAnterior && incompletas.has(variacao.compAnterior)));
-  const ocultarMedia = compAtiva >= "2026-08" && (cobertura.parcial || totalEquipe.serie.some(m => incompletas.has(m.competencia)));
+  const ocultarMedia = compAtiva >= INICIO_FOLHA_DIARIA && (cobertura.parcial || totalEquipe.serie.some(m => incompletas.has(m.competencia)));
   // Estes dois falam da IMPORTAÇÃO, não do custo: contam o mês inteiro, sócio
   // incluído. Se contassem só a equipe, o chip diria "132 gravados" ao lado de
   // uma busca que vinculou 136 e acusaria 4 faltando que estão lá.
@@ -1483,7 +1488,7 @@ export default function Custos() {
           chips completos moram em Importação e conferência. */}
       {/* Ano + chips de mês. A faixa não aparece em Viagens, que não usa
           competência — uma faixa sobre uma aba que a ignora confunde. */}
-      {aba !== "viagens" && (
+      {aba !== "viagens" && aba !== "adicionais" && (
         <div className="mb-4 space-y-2">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
             <div className="min-w-0 flex-1">
@@ -1532,7 +1537,7 @@ export default function Custos() {
               ))}
             </details>
           )}
-          {podeGerir(sessao) && compAtiva >= "2026-08" && (
+          {podeGerir(sessao) && compAtiva >= INICIO_FOLHA_DIARIA && (
             <section aria-label="Conferência da folha do mês"
               className={`rounded-xl border p-3 text-sm ${cobertura.parcial ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-brand-ink"}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2151,6 +2156,18 @@ export default function Custos() {
               </div>
             ),
           },
+          ...(sessao?.perfil === "ADMIN_RH" ? [{
+            id: "adicionais",
+            label: "Adicionais do ano",
+            icon: <Coins className="h-4 w-4" />,
+            conteudo: <AdicionaisAno pagamentos={historicoEquipe} hoje={new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })} ocupado={buscandoMubi}
+              conferir={mes => {
+                if (competencias.includes(mes)) setComp(mes);
+                setCompMubi(mes);
+                setAba("sync");
+                void buscarHistorico([mes]);
+              }} />,
+          }] : []),
           {
             id: "custos",
             label: "Por pessoa",
@@ -2488,7 +2505,7 @@ export default function Custos() {
                       {colabSel ? <Link to={`/colaboradores/${colabSel.id}`} className="font-medium underline decoration-white/40 underline-offset-2 hover:decoration-white">{colabSel.nome}</Link> : "—"} · {comEncargos ? "custo estimado (com reservas)" : "custo pago"}
                     </p>
                   </div>
-                  <p className="text-2xl font-semibold tracking-tight">{pagsDoColab.length === 0 && compAtiva >= "2026-08" && cobertura.parcial ? "Sem baixa confirmada" : formatBRL(custoTotalColab)}</p>
+                  <p className="text-2xl font-semibold tracking-tight">{pagsDoColab.length === 0 && compAtiva >= INICIO_FOLHA_DIARIA && cobertura.parcial ? "Sem baixa confirmada" : formatBRL(custoTotalColab)}</p>
                 </div>
               </CardBody>
             </Card>
