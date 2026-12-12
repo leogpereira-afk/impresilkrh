@@ -141,6 +141,7 @@ let edicaoConfirmando = false;
 let preparandoEdicao: Map<string, string | null> | null = null;
 let transacaoEdicao: { tx: IDBTransaction; chaves: Set<string> } | null = null;
 let ultimaEdicao: Promise<unknown> = Promise.resolve();
+export function preparandoTransacaoLocal(): boolean { return preparandoEdicao !== null && hidratado; }
 export function edicaoLocalEmCurso(): boolean { return edicaoConfirmando; }
 
 /** Recebimento remoto aguarda o commit, sem descartar o aviso que o originou. */

@@ -106,3 +106,7 @@ O dono autorizou no chat publicar a visão de 2026 e ampliar as gravações segu
 ## D-025 · 12/12/2026 · Painel de ganhos e custos por pessoa
 
 No chat do RH o dono pediu a evolução mensal, semestral e anual por colaborador, com salário, adicionais e custo com impostos. Confirmou “Sim, pode publicar o painel” após os testes. Aplicada no Financeiro do RH, aba Por pessoa. A mudança é de consulta e mantém os acessos existentes, os lançamentos e a rotina do Mubi das D-022 a D-024. Registro de Codex em [Painel individual](2026-12-12-painel-individual.md).
+
+## D-026 · 12/12/2026 · Gravação e consulta financeira por competência
+
+O dono confirmou no chat do RH “Sim, publicar a correção sem aplicar o lote”. A autorização cobre a publicação da gravação transacional, da prévia por ano e dos ajustes na consulta ao Mubisys. A aplicação em dados reais fica com o responsável na tela, após seleção e confirmação. Mantidas D-005 e D-024. Registro por Codex em `src/pages/Custos.tsx` e `docs/2026-12-12-gravacao-folha.md`.

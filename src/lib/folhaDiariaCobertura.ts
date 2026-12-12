@@ -35,10 +35,11 @@ export function coberturaFolha(comp: string, pessoas: Colaborador[], pagamentos:
   const semBaixa = quadro.filter(c => !comBaixa.has(c.id));
   const indefinidos = doMes.filter(baixaIndefinida);
   const pendentes = doMes.filter(p => !tituloCancelado(p.statusErp) && !tituloPago(p.statusErp));
-  const revisar = rodada?.resumo.revisar ?? 0;
-  const abertos = rodada?.resumo.abertos ?? 0;
+  const finalizada = rodada?.competencia === comp && rodada.estado === "concluida" ? rodada : undefined;
+  const revisar = finalizada?.resumo.revisar ?? 0;
+  const abertos = finalizada?.resumo.abertos ?? 0;
   const parcial = !!comp && (semBaixa.length > 0 || indefinidos.length > 0 || pendentes.length > 0
-    || revisar > 0 || abertos > 0 || (!!rodada && rodada.estado !== "concluida"));
+    || revisar > 0 || abertos > 0 || (!!rodada && !finalizada));
   return { quadro: quadro.length, cobertas: quadro.length - semBaixa.length, semBaixa, indefinidos,
     pagos: pagos.length, pendentes: pendentes.length, revisar, abertos, parcial };
 }

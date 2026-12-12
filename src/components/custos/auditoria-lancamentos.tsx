@@ -1,3 +1,5 @@
+import { PreviaCorrecao } from "./previa-correcao";
+import type { CorrecaoFolha } from "@/lib/correcaoFolha";
 import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Info, UserSearch, Wand2 } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -37,6 +39,8 @@ export function AuditoriaLancamentos({
   pagamentos,
   colaboradores,
   onCorrigir,
+  salvando = false,
+  anoInicial,
   onVerPessoa,
   onDesligar,
   onReativar,
@@ -46,7 +50,9 @@ export function AuditoriaLancamentos({
   pagamentos: Pagamento[];
   colaboradores: Colaborador[];
   /** Aplica os consertos determinísticos (tipo, competência) em lote. */
-  onCorrigir: (achados: AchadoAuditoria[]) => void;
+  onCorrigir: (achados: CorrecaoFolha[], antes: Pagamento[]) => void;
+  salvando?: boolean;
+  anoInicial?: string;
   onVerPessoa?: (colaboradorId: string) => void;
   /** Grava status inativo + data de desligamento pelo último pagamento (regra de 07/09/2026). */
   onDesligar?: (propostas: PropostaDesligamento[]) => void;
@@ -82,10 +88,10 @@ export function AuditoriaLancamentos({
   const [destino, setDestino] = useState<Record<string, string>>({});
   const [confirmarReativar, setConfirmarReativar] = useState(false);
   const [confirmarAdmissao, setConfirmarAdmissao] = useState(false);
-  const [ano, setAno] = useState("");
+  const [ano, setAno] = useState(anoInicial ?? "");
   const [gravidade, setGravidade] = useState<Gravidade | "">("");
   const [busca, setBusca] = useState("");
-  const [confirmar, setConfirmar] = useState(false);
+  const [confirmar, setConfirmar] = useState<{ itens: AchadoAuditoria[]; antes: Pagamento[] } | null>(null);
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [mostrarTodos, setMostrarTodos] = useState<Set<string>>(new Set());
 
@@ -135,17 +141,17 @@ export function AuditoriaLancamentos({
         icon={<ClipboardCheck className="h-5 w-5" />}
         action={
           consertaveis.length > 0 ? (
-            <button type="button" className="btn-primary" onClick={() => setConfirmar(true)}>
-              <Wand2 className="h-4 w-4" /> Corrigir {aConsertar} automático(s)
+            <button type="button" className="btn-primary" disabled={salvando} onClick={() => setConfirmar({ itens: consertaveis, antes: pagamentos })}>
+              <Wand2 className="h-4 w-4" /> Revisar {aConsertar} {aConsertar === 1 ? "correção" : "correções"} {ano && `· ${ano}`}
             </button>
           ) : undefined
         }
       />
       <CardBody className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={ano} onChange={(e) => setAno(e.target.value)} className="h-9 w-auto py-0 text-sm">
+          <Select aria-label="Ano da auditoria" value={ano} onChange={(e) => setAno(e.target.value)} className="h-9 w-auto py-0 text-sm">
             <option value="">Toda a história</option>
-            {anos.map((a) => (
+            {[...new Set([...anos, ...(ano ? [ano] : [])])].map((a) => (
               <option key={a} value={a}>{a}</option>
             ))}
           </Select>
@@ -178,7 +184,7 @@ export function AuditoriaLancamentos({
             <button
               type="button"
               className="btn-ghost h-9 text-xs"
-              onClick={() => { setBusca(""); setGravidade(""); setAno(""); }}
+              onClick={() => { setBusca(""); setGravidade(""); setAno(anoInicial ?? ""); }}
             >Limpar filtros</button>
           )}
           <span className="text-xs text-slate-500">
@@ -198,6 +204,7 @@ export function AuditoriaLancamentos({
 
         {porRegra.map(([regra, lista]) => {
           const aberto = abertos.has(regra);
+          const daRegra = lista.filter(a => a.conserto);
           const g = lista[0].gravidade;
           return (
             <div key={regra} className={`rounded-xl border ${TOM[g].caixa}`}>
@@ -232,9 +239,9 @@ export function AuditoriaLancamentos({
                           <li key={passo}>{passo}</li>
                         ))}
                       </ol>
-                      {c.onde === "automatico" && consertaveis.length > 0 && (
-                        <button type="button" className="btn-outline mt-2 h-8 py-0 text-xs" onClick={() => setConfirmar(true)}>
-                          <Wand2 className="h-3.5 w-3.5" /> Corrigir {aConsertar} automático(s)
+                      {c.onde === "automatico" && daRegra.length > 0 && (
+                        <button type="button" className="btn-outline mt-2 h-8 py-0 text-xs" disabled={salvando} onClick={() => setConfirmar({ itens: daRegra, antes: pagamentos })}>
+                          <Wand2 className="h-3.5 w-3.5" /> Corrigir {linhas(daRegra)} deste grupo
                         </button>
                       )}
                     </div>
@@ -416,17 +423,9 @@ export function AuditoriaLancamentos({
           />
         )}
 
-        {confirmar && (
-          <ConfirmDialog
-            aberto
-            titulo={`Corrigir ${aConsertar} lançamento(s)?`}
-            mensagem={`Só o que é determinístico: ${linhas(consertaveis.filter((a) => a.conserto?.campo === "tipo"))} tipo(s) pelo nome da conta e ${linhas(consertaveis.filter((a) => a.conserto?.campo === "competencia"))} competência(s) pela regra 16→15. Cadastro e vínculo não são tocados. Fica no histórico e pode ser revisto lançamento a lançamento.`}
-            textoConfirmar={`Corrigir ${aConsertar}`}
-            perigo={false}
-            onConfirmar={() => { setConfirmar(false); onCorrigir(consertaveis); }}
-            onFechar={() => setConfirmar(false)}
-          />
-        )}
+        {confirmar && <PreviaCorrecao proposta={confirmar} anoInicial={ano || anoInicial}
+          nomeDe={id => colaboradores.find(p => p.id === id)?.nome ?? "Sem cadastro"}
+          onFechar={() => setConfirmar(null)} onCorrigir={onCorrigir} />}
       </CardBody>
     </Card>
   );

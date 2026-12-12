@@ -14,7 +14,7 @@ import {
 } from "@/data";
 import type { Config } from "@/data/types";
 import { chaveLocal, contextoDoUsuario, lerLocal, removerLocal } from "./armazenamentoUsuario";
-import { gravarArmazem, receberArmazem, lerArmazem, removerArmazem, armazemEmIDB, armazemHidratado, aoHidratar, chavesArmazem } from "./armazemLocal";
+import { preparandoTransacaoLocal, gravarArmazem, receberArmazem, lerArmazem, removerArmazem, armazemEmIDB, armazemHidratado, aoHidratar, chavesArmazem } from "./armazemLocal";
 import { obterSessao } from "./session";
 import { lerCopiaAnterior } from "./copiaAnterior";
 import { exportarBlobsAnteriores } from "./blobstore";
@@ -103,8 +103,8 @@ function ler<K extends NomeColecao>(nome: K): ColecaoMap[K][] {
 function escrever(key: string, valor: string): boolean {
   if (!temWindow) return true;
   try {
-    if (!gravarArmazem(chaveLocal(key), valor)) throw new Error("sem espaço");
-    return true;
+    // Uma recusa já dispara o aviso em gravarArmazem.
+    return gravarArmazem(chaveLocal(key), valor);
   } catch {
     try {
       window.dispatchEvent(new CustomEvent("impresilk:armazenamento-cheio", { detail: { key } }));
@@ -280,6 +280,34 @@ export function atualizarEm<K extends NomeColecao>(
       depois: { ...anterior, ...patch } as unknown as Record<string, unknown>,
     });
   }
+}
+
+// A folha inteira é serializada uma vez. Cada registro mantém sua revisão
+// para o envio à nuvem e seu evento para o histórico do lote.
+export function atualizarPagamentosEmLote(
+  alteracoes: ReadonlyMap<string, Partial<Pick<ColecaoMap["pagamentos"], "tipo" | "tipoTravado" | "competencia">>>,
+): void {
+  if (!preparandoTransacaoLocal()) throw new Error("O lote exige uma transação local.");
+  const carimbo = agora();
+  const aplicar = new Map(alteracoes);
+  const anteriores = ler("pagamentos");
+  const novos = anteriores.map(p => {
+    const patch = aplicar.get(p.id);
+    if (!patch) {
+      if (alteracoes.has(p.id)) throw new Error("Identificador repetido na folha.");
+      return p;
+    }
+    aplicar.delete(p.id);
+    return { ...p, ...patch, atualizadoEm: carimbo };
+  });
+  if (aplicar.size) throw new Error("A folha mudou durante a conferência.");
+  gravar("pagamentos", novos);
+  novos.forEach((p, i) => {
+    const anterior = anteriores[i];
+    if (anterior === p) return;
+    notificar("pagamentos", "upsert", p.id, (anterior as { _rhRev?: number })._rhRev);
+    avisarAuditor({ colecao: "pagamentos", acao: "alterou", id: p.id, antes: { ...anterior }, depois: { ...p } });
+  });
 }
 
 export function removerEm<K extends NomeColecao>(nome: K, id: string): void {

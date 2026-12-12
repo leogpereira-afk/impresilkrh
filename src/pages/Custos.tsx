@@ -52,12 +52,14 @@ import { useDrill, DrillModal } from "@/components/ui/drilldown";
 import { Select, Campo, Input } from "@/components/ui/form";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { useColecao, useConfig, salvarConfig } from "@/lib/store";
+import { executarEdicaoLocal, preparandoTransacaoLocal } from "@/lib/armazemLocal";
+import { contextoDoUsuario } from "@/lib/armazenamentoUsuario";
+import { obter, obterConfig, useColecao, useConfig, salvarConfig } from "@/lib/store";
 import { useDominio, noQuadro } from "@/lib/dominio";
 import { ehSocio } from "@/lib/societario";
 import { faltasDoMes, pagosForaDoQuadro, quadroDoMes, quantosNoQuadro } from "@/lib/quadroNoMes";
-import { emAndamento, situacaoDiaria, useFolhaDiaria } from "@/lib/folhaDiaria";
-import { useSessao } from "@/lib/session";
+import { emAndamento, motivosDaConsulta, situacaoDiaria, useFolhaDiaria } from "@/lib/folhaDiaria";
+import { obterSessao, useSessao } from "@/lib/session";
 import { calcularEncargos, separarRecebido, PREFIXO_FUNCIONARIOS } from "@/lib/encargos";
 import { podeGerir, ehMaster } from "@/lib/rbac";
 import { formatBRL, formatDate } from "@/lib/format";
@@ -91,6 +93,7 @@ import { lerPlanilha } from "@/lib/xlsx-lite";
 import { CARDS_CONFIDENCIAIS } from "@/data/classificacaoContas";
 import { buscarPlanoCompleto, compararPlano, competenciaEhDoContador, mesclarPlano, montarPlanoDoErp, type ComparacaoPlano, type ContaMubi, puxadaPerdeuAFolha } from "@/lib/mubiPlano";
 import { enviarColecao, apagarRegistrosNuvem, enviarConfigNuvem } from "@/lib/sync";
+import { avisoCorrecao, corrigirFolha, type CorrecaoFolha } from "@/lib/correcaoFolha";
 import { emLote, registrarAcaoManual } from "@/lib/auditoria";
 import { idDaPessoa, idPessoa } from "@/lib/identidade";
 import { INICIO_FOLHA_DIARIA, baixaIndefinida, coberturaFolha, historicoRecebido, pagoNaFolha, recebidoNaFolha } from "@/lib/folhaDiariaCobertura";
@@ -157,6 +160,22 @@ export default function Custos() {
   const planoContas = planoColecao.items;
   const classificacaoCustos = classifColecao.items;
   const pagamentos = pagamentosColecao.items;
+  const salvandoLoteRef = useRef(false);
+  const [salvandoLote, setSalvandoLote] = useState(false);
+  const salvarCorrecoes = async (itens: CorrecaoFolha[], antes: Pagamento[]) => {
+    if (salvandoLoteRef.current) return;
+    salvandoLoteRef.current = true;
+    setSalvandoLote(true);
+    try {
+      const n = await corrigirFolha(antes, itens);
+      toast(`${n} lançamento(s) salvos neste aparelho. Acompanhe o envio em Nuvem.`, "sucesso");
+    } catch (erro) {
+      toast(avisoCorrecao(erro), "erro");
+    } finally {
+      salvandoLoteRef.current = false;
+      setSalvandoLote(false);
+    }
+  };
   // A prévia e o desfazer continuam usando a coleção original.
   const baixas = useMemo(() => (pagamentos as Pagamento[]).filter(pagoNaFolha), [pagamentos]);
 
@@ -178,7 +197,14 @@ export default function Custos() {
   // mandar abrir Sincronização ou Custo Global antes de rolar até o alvo.
   const [aba, setAba] = useAbaNaUrl("custos:aba", ABAS, "global");
   // Declarado aqui em cima porque o quadro do mês (ativosOrdenados) precisa dele.
-  const compAtiva = comp && competencias.includes(comp) ? comp : compPadrao;
+  const diaria = useFolhaDiaria(podeGerir(sessao));
+  const competenciasVisiveis = useMemo(() => aba === "sync" && diaria?.length
+    ? [...new Set([...competencias, ...diaria.map(m => m.competencia)])].sort()
+    : competencias, [aba, competencias, diaria]);
+  const compAtiva = comp && competenciasVisiveis.includes(comp) ? comp : compPadrao || competenciasVisiveis[competenciasVisiveis.length - 1] || "";
+  const rodadaDoMes = diaria?.find(m => m.competencia === compAtiva);
+  const motivos = motivosDaConsulta(rodadaDoMes);
+  const hojeBrasil = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
   // O QUADRO DO MÊS ABERTO, não o de hoje (pedido do Léo, 07/09/2026): quem
   // entrou depois só aparece do mês dele em diante, quem saiu some do mês
@@ -299,7 +325,7 @@ export default function Custos() {
   );
 
   // ---------- Uploads ----------
-  const hojeIso = new Date().toISOString().slice(0, 7);
+  const hojeIso = hojeBrasil.slice(0, 7);
   // Fica no último mês COM plano (não no último com folha): o seletor de meses
   // cresceu e o envio de planilha sobrescreve a competência escolhida — mudar
   // esse padrão calado seria trocar o mês em que o plano do contador cai.
@@ -344,12 +370,14 @@ export default function Custos() {
   // Retratos para desfazer: cada aplicação guarda antes/depois dos tocados.
   const recuperacoesColecao = useColecao("recuperacoesFolha");
   // Busca no ERP Mubisys
-  const [compMubi, setCompMubi] = useState<string>(() => config.ultimaBuscaMubi?.competencia || ultimaComp || hojeIso);
-  const diaria = useFolhaDiaria(podeGerir(sessao));
+  const [compMubi, setCompMubi] = useState<string>(compAtiva || hojeIso);
+  useEffect(() => { if (compAtiva) setCompMubi(compAtiva); }, [compAtiva]);
   const situacao = diaria && situacaoDiaria(diaria);
   const [buscandoMubi, setBuscandoMubi] = useState(false);
   const [paginaFolhaEmBusca, setPaginaFolhaEmBusca] = useState<number | null>(null);
   const [erroMubi, setErroMubi] = useState("");
+  const [repetirMeses, setRepetirMeses] = useState<string[]>([]);
+  const consultandoRef = useRef(false);
   // Resultado da busca automática, esperando o RH querer revisar.
   const [respostaMubi, setRespostaMubi] = useState<RespostaMubi | null>(null);
   // Plano de contas puxado do ERP, esperando a conferência do RH.
@@ -601,6 +629,11 @@ export default function Custos() {
    * ATUALIZA em vez de criar um segundo lançamento.
    */
   const buscarHistorico = async (competenciasEscolhidas?: string[]) => {
+    if (consultandoRef.current || salvandoLoteRef.current) return;
+    consultandoRef.current = true;
+    const contexto = contextoDoUsuario();
+    setRespostaMubi(null);
+    setRepetirMeses([]);
     cancelarVarreduraRef.current = false;
     setErroMubi("");
     setBuscandoMubi(true);
@@ -611,20 +644,29 @@ export default function Custos() {
         (feitos, total, onde) => setVarrendo({ feitos, total, onde }),
         () => cancelarVarreduraRef.current,
       );
+      if (contextoDoUsuario() !== contexto || !podeGerir(obterSessao()) || obterSessao()?.conferindoAcesso) return;
       const vinculos = config.vinculosMubi ?? {};
-      if (r.linhas.length === 0) {
+      const faltantes = comps.filter(c => !r.competenciasLidas.includes(c));
+      setRepetirMeses(faltantes);
+      if (faltantes.length) {
+        const aviso = `${r.competenciasLidas.length} de ${comps.length} competências consultadas por inteiro. Faltam ${faltantes.map(compLabel).join(", ")}. ${r.falhas[0]?.erro || "Consulta interrompida."}`;
+        setErroMubi(aviso);
+        if (!r.competenciasLidas.length) { toast(aviso, "erro"); return; }
+      }
+      if (!faltantes.length && r.linhas.length === 0) {
         // Zero não é resultado: num mês em que TUDO ainda está em aberto — o
         // caso normal do mês corrente — dizer "não devolveu nada" seria falso.
         const naoPagos = r.naoPagas ?? [];
         const soma = naoPagos.reduce((s, l) => s + (Number(l.valor) || 0), 0);
         setErroMubi(
           naoPagos.length > 0
-            ? `O Mubisys tem ${naoPagos.length} título(s) de pessoal no período de ${compLabel(comps[comps.length - 1])} a ${compLabel(comps[0])}, todos ainda em aberto (${formatBRL(soma)}). Nenhum entra na ficha até o ERP baixar.`
+            ? `O Mubisys tem ${naoPagos.length} título(s) de pessoal no período de ${compLabel(comps[comps.length - 1])} a ${compLabel(comps[0])}, em aberto ou sem baixa confirmada (${formatBRL(soma)}). Nenhum entra na ficha até o ERP baixar.`
             : `O Mubisys não devolveu lançamento de pessoal no período de ${compLabel(comps[comps.length - 1])} a ${compLabel(comps[0])}.`,
         );
       }
+      if (!r.linhas.length && !r.naoPagas.length && !r.contasForaDaFolha.length) return;
       previaDoMubi(
-        respostaDoHistorico(r, comps),
+        respostaDoHistorico(r, r.competenciasLidas),
         vinculos,
         // A cobertura vai junto: mês que falhou aparecia só num toast e sumia.
         { truncado: r.truncado, pedidas: comps, lidas: r.competenciasLidas, falhas: r.falhas.map((f) => f.competencia) },
@@ -633,9 +675,11 @@ export default function Custos() {
       const falhou = r.falhas.length ? ` ${r.falhas.length} mês(es) falharam: ${r.falhas.map((f) => f.competencia).join(", ")}.` : "";
       toast(`${r.linhas.length} título(s) lidos em ${r.competenciasLidas.length} competência(s)${parcial}.${falhou}`, r.falhas.length ? "info" : "sucesso");
     } catch (e) {
+      setRepetirMeses(comps);
       const msg = e instanceof Error ? e.message : "Falha ao varrer o histórico.";
       setErroMubi(msg); toast(msg, "erro");
     } finally {
+      consultandoRef.current = false;
       setVarrendo(null);
       setBuscandoMubi(false);
     }
@@ -643,20 +687,33 @@ export default function Custos() {
 
   const buscarDoMubi = async (competencia: string, abrirPrevia = true) => {
     if (!/^\d{4}-\d{2}$/.test(competencia)) { setErroMubi("Escolha o mês."); return; }
+    if (consultandoRef.current || salvandoLoteRef.current) return;
+    consultandoRef.current = true;
+    const contexto = contextoDoUsuario();
+    setRepetirMeses([]);
     setBuscandoMubi(true);
     setErroMubi("");
     setRespostaMubi(null);
     try {
       const r = await buscarPagamentosMubi(competencia, setPaginaFolhaEmBusca);
+      if (contextoDoUsuario() !== contexto || !podeGerir(obterSessao()) || obterSessao()?.conferindoAcesso) return;
       ultimaFalhaMubi = null;
       const vinculos = config.vinculosMubi ?? {};
       const { registros, naoCasados } = paraRegistrosDoRh(r.linhas, d.colaboradores, vinculos, config.vinculosMubiTitulo ?? {}, config.titulosForaRh ?? []);
-      salvarCfg({ ultimaBuscaMubi: {
-        competencia, em: r.buscadoEm, quantidade: registros.length,
-        // O que sobrou fora dos vinculados. É isto que explica "consultou 140,
-        // tem 141 gravados" na própria tela, sem ninguém precisar deduzir.
-        consultados: r.linhas.length, naoCasados: naoCasados.length, truncado: !!r.truncado,
-      } });
+      try {
+        await executarEdicaoLocal(() => {
+          if (contextoDoUsuario() !== contexto) return;
+          salvarConfig({ ultimaBuscaMubi: {
+            competencia, em: r.buscadoEm, quantidade: registros.length,
+            consultados: r.linhas.length, naoCasados: naoCasados.length, truncado: !!r.truncado,
+          } });
+        });
+        if (contextoDoUsuario() !== contexto) return;
+        enviarConfigNuvem();
+      } catch {
+        if (contextoDoUsuario() !== contexto) return;
+        setErroMubi("O Mubi respondeu, mas o aparelho não confirmou o registro da consulta. Confira o salvamento antes de aplicar.");
+      }
       // Mostra o resultado mesmo com zero baixas: em aberto e fora da folha
       // ainda são úteis para entender o que o ERP encontrou.
       setRespostaMubi(r);
@@ -665,7 +722,7 @@ export default function Custos() {
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Falha ao consultar o Mubisys.";
-      if (abrirPrevia) { setErroMubi(msg); toast(msg, "erro"); }
+      if (abrirPrevia) { setRepetirMeses([competencia]); setErroMubi(msg); toast(msg, "erro"); }
       else {
         // Falha na busca automática não pode passar em branco: sem registrar a
         // tentativa, cada volta à tela repetia a chamada de ~40s; e sem aviso o
@@ -674,6 +731,7 @@ export default function Custos() {
         setErroMubi(`Não consegui falar com o ERP agora (${msg}). A tela mostra o que já estava gravado — use "Buscar do Mubisys" para tentar de novo.`);
       }
     } finally {
+      consultandoRef.current = false;
       setPaginaFolhaEmBusca(null);
       setBuscandoMubi(false);
     }
@@ -939,13 +997,13 @@ export default function Custos() {
   };
 
   const aplicarFolha = () => {
-    if (!folhaPrev || !resumoPrev) return;
+    if (!folhaPrev || !resumoPrev || salvandoLoteRef.current) return;
     // O clique abre a confirmação com o resumo em reais; quem grava é o passo seguinte.
     setConfirmarAplicacao(true);
   };
 
-  const aplicarFolhaAgora = () => {
-    if (!folhaPrev || !resumoPrev) return;
+  const aplicarFolhaAgora = async () => {
+    if (!folhaPrev || !resumoPrev || salvandoLoteRef.current) return;
     setConfirmarAplicacao(false);
     /* SÓ O QUE ESTÁ MARCADO É GRAVADO.
        Isto aqui pegava o diff CRU, sem filtro. O corte por desmarcados existia
@@ -983,61 +1041,82 @@ export default function Custos() {
       );
       return;
     }
-    const retrato = retratoAntesDeAplicar(diff, ausentesMarcados, new Date().toISOString(), `Folha do ERP · ${faixa}`, pagamentos as Pagamento[]);
-    if (retrato.tocados.length > 0) recuperacoesColecao.criarOuAtualizar(retrato);
-
-    // 2) O lote mecânico — UMA linha no histórico, com a faixa e o que mudou.
-    // Conta o que foi GRAVADO, não o que foi oferecido — a régua mora na lib,
-    // com teste, porque o histórico é a única memória do que aconteceu.
     const partes = partesAplicadas(resumoPrev.grupos, excluidos, diff.novos.length, removidos.length);
-    emLote(`Aplicou a folha do ERP · ${faixa} · ${partes.join(" · ") || "nada"}`, () => {
-      const nd = (x?: string) => (x ?? "").trim();
-      for (const { antigo, novo } of diff.iguais) {
-        const adotaId = !antigo.idMubi && !!novo.idMubi;
-        if (nd(antigo.descricao) !== nd(novo.descricao) || adotaId) {
-          pagamentosColecao.atualizar(antigo.id, { descricao: novo.descricao || undefined, ...(adotaId ? { idMubi: novo.idMubi } : {}) });
-        }
-      }
-      // O registro inteiro, com a MESMA lista de campos do retrato (patchDeAplicacao):
-      // gravar só valor/data deixava pessoa, competência e tipo congelados.
-      for (const { antigo, novo } of diff.alterados) pagamentosColecao.atualizar(antigo.id, patchDeAplicacao(novo, antigo as Pagamento));
-      for (const n of diff.novos) pagamentosColecao.criarOuAtualizar(n);
-      for (const a of removidos) pagamentosColecao.remover(a.id);
-    });
-
-    // 3) O placar (só contagens — a config sobe inteira e é lida por qualquer logado).
-    salvarCfg({ ultimaConciliacaoMubi: {
-      em: new Date().toISOString(),
-      competencias: lista,
-      iguais: diff.iguais.length,
-      corrigidos: diff.alterados.length,
-      novos: diff.novos.length,
-      mantidos: diff.ausentes.length - removidos.length,
-      removidos: removidos.length,
-    } });
-
-    // 4) CPF aprendido do ERP, só onde o cadastro está vazio (fora do lote: tem linha própria).
-    const cpfs = folhaPrev.cpfsAprendidos ?? [];
-    let cpfsPreenchidos = 0;
-    if (cpfs.length) {
-      const mapa = new Map(cpfs.map((x) => [x.colaboradorId, x.cpf]));
-      const atualizados = colaboradoresColecao.items.map((c) => {
-        const cpf = mapa.get(c.id);
-        if (cpf && !String(c.cpf ?? "").replace(/\D/g, "")) { cpfsPreenchidos++; return { ...c, cpf }; }
-        return c;
-      });
-      if (cpfsPreenchidos) {
-        colaboradoresColecao.definir(atualizados);
-        registrarAcaoManual("Preencheu CPF a partir do ERP", `${cpfsPreenchidos} colaborador(es)`, "colaboradores");
-        void enviarColecao("colaboradores");
-      }
-    }
-
-    // 5) Salários marcados — FORA do lote, um por pessoa: é decisão humana e o
-    //    campo mais sensível do sistema; engolido no resumo do lote, mudava sem
-    //    deixar rastro individual (o histórico mascara o valor, mas registra quem).
     const aplicaveis = salarios.filter((x) => salariosMarcados.has(x.colaborador.id));
-    for (const sug of aplicaveis) colaboradoresColecao.atualizar(sug.colaborador.id, { salario: sug.sugerido });
+    let cpfsPreenchidos = 0;
+    const contexto = contextoDoUsuario();
+    salvandoLoteRef.current = true;
+    setSalvandoLote(true);
+    try {
+      await executarEdicaoLocal(() => {
+        const sessaoAtual = obterSessao();
+        if (!preparandoTransacaoLocal() || contexto !== contextoDoUsuario() || !podeGerir(sessaoAtual)
+          || sessaoAtual?.conferindoAcesso || JSON.stringify(obter("pagamentos")) !== JSON.stringify(pagamentos)
+          || JSON.stringify(obter("colaboradores")) !== JSON.stringify(colaboradoresColecao.items)
+          || JSON.stringify(obterConfig()) !== JSON.stringify(config)) {
+          throw new Error("A prévia mudou ou o banco local está indisponível.");
+        }
+        const retrato = retratoAntesDeAplicar(diff, ausentesMarcados, new Date().toISOString(), `Folha do ERP · ${faixa}`, pagamentos as Pagamento[]);
+        if (retrato.tocados.length > 0) recuperacoesColecao.criarOuAtualizar(retrato);
+
+        // 2) O lote mecânico — UMA linha no histórico, com a faixa e o que mudou.
+        // Conta o que foi GRAVADO, não o que foi oferecido — a régua mora na lib,
+        // com teste, porque o histórico é a única memória do que aconteceu.
+        emLote(`Aplicou a folha do ERP · ${faixa} · ${partes.join(" · ") || "nada"}`, () => {
+          const nd = (x?: string) => (x ?? "").trim();
+          for (const { antigo, novo } of diff.iguais) {
+            const adotaId = !antigo.idMubi && !!novo.idMubi;
+            if (nd(antigo.descricao) !== nd(novo.descricao) || adotaId) {
+              pagamentosColecao.atualizar(antigo.id, { descricao: novo.descricao || undefined, ...(adotaId ? { idMubi: novo.idMubi } : {}) });
+            }
+          }
+          // O registro inteiro, com a MESMA lista de campos do retrato (patchDeAplicacao):
+          // gravar só valor/data deixava pessoa, competência e tipo congelados.
+          for (const { antigo, novo } of diff.alterados) pagamentosColecao.atualizar(antigo.id, patchDeAplicacao(novo, antigo as Pagamento));
+          for (const n of diff.novos) pagamentosColecao.criarOuAtualizar(n);
+          for (const a of removidos) pagamentosColecao.remover(a.id);
+        });
+
+        // 3) O placar (só contagens — a config sobe inteira e é lida por qualquer logado).
+        salvarConfig({ ultimaConciliacaoMubi: {
+          em: new Date().toISOString(),
+          competencias: lista,
+          iguais: diff.iguais.length,
+          corrigidos: diff.alterados.length,
+          novos: diff.novos.length,
+          mantidos: diff.ausentes.length - removidos.length,
+          removidos: removidos.length,
+        } });
+
+        // 4) CPF aprendido do ERP, só onde o cadastro está vazio (fora do lote: tem linha própria).
+        const cpfs = folhaPrev.cpfsAprendidos ?? [];
+        if (cpfs.length) {
+          const mapa = new Map(cpfs.map((x) => [x.colaboradorId, x.cpf]));
+          const atualizados = colaboradoresColecao.items.map((c) => {
+            const cpf = mapa.get(c.id);
+            if (cpf && !String(c.cpf ?? "").replace(/\D/g, "")) { cpfsPreenchidos++; return { ...c, cpf }; }
+            return c;
+          });
+          if (cpfsPreenchidos) {
+            colaboradoresColecao.definir(atualizados);
+            registrarAcaoManual("Preencheu CPF a partir do ERP", `${cpfsPreenchidos} colaborador(es)`, "colaboradores");
+          }
+        }
+
+        // 5) Salários marcados — FORA do lote, um por pessoa: é decisão humana e o
+        //    campo mais sensível do sistema; engolido no resumo do lote, mudava sem
+        //    deixar rastro individual (o histórico mascara o valor, mas registra quem).
+        for (const sug of aplicaveis) colaboradoresColecao.atualizar(sug.colaborador.id, { salario: sug.sugerido });
+      });
+    } catch {
+      toast("A aplicação da folha foi cancelada por inteiro. Confira o salvamento do aparelho e atualize a prévia.", "erro");
+      return;
+    } finally {
+      salvandoLoteRef.current = false;
+      setSalvandoLote(false);
+    }
+    enviarConfigNuvem();
+    if (cpfsPreenchidos) void enviarColecao("colaboradores");
 
     const mexeu = resumoPrev.contaNoBotao + resumoPrev.silenciosos;
     const parteSalario = aplicaveis.length ? ` Salário preenchido em ${aplicaveis.length} colaborador(es).` : "";
@@ -1174,7 +1253,8 @@ export default function Custos() {
     [variacao.compAnterior, baixas, d.colaboradores],
   );
   const cobertura = useMemo(() => coberturaFolha(compAtiva, d.colaboradores, pagamentos as Pagamento[],
-    diaria?.find(m => m.competencia === compAtiva)), [compAtiva, d.colaboradores, pagamentos, diaria]);
+    rodadaDoMes), [compAtiva, d.colaboradores, pagamentos, rodadaDoMes]);
+  const antesDaJanela = !!compAtiva && hojeBrasil < `${compAtiva}-16` && !cobertura.pagos;
   const incompletas = useMemo(() => {
     const meses = new Set<string>();
     for (const m of diaria ?? []) {
@@ -1194,18 +1274,6 @@ export default function Custos() {
   const pagsDoMesTodos = useMemo(() => (pagamentos as Pagamento[]).filter((p) => p.competencia === compAtiva), [pagamentos, compAtiva]);
   const manuaisNoMes = useMemo(() => pagsDoMesTodos.filter((p) => ehManual(p)).length, [pagsDoMesTodos]);
   const contasNoPlano = useMemo(() => planoContas.filter((p: ContaPlano) => p.competencia === compAtiva).length, [planoContas, compAtiva]);
-  const sinais = useMemo(
-    () => sinaisDaCompetencia({
-      comp: compAtiva,
-      gravados: pagsDoMesTodos.length,
-      manuais: manuaisNoMes,
-      contasNoPlano,
-      conferencia,
-      ultimaBusca: config.ultimaBuscaMubi ?? null,
-      ultimaConciliacao: config.ultimaConciliacaoMubi ?? null,
-    }),
-    [compAtiva, pagsDoMesTodos.length, manuaisNoMes, contasNoPlano, conferencia, config.ultimaBuscaMubi, config.ultimaConciliacaoMubi],
-  );
   // O que cada mês tem, para os pontos sob os chips.
   const infoDoMes = useMemo(() => {
     const comFolha = new Set((pagamentos as Pagamento[]).map((p) => p.competencia));
@@ -1217,6 +1285,23 @@ export default function Custos() {
     }
     return (c: string) => ({ folha: comFolha.has(c), plano: plano.get(c) ?? null });
   }, [pagamentos, planoContas]);
+  const sinais = useMemo(
+    () => sinaisDaCompetencia({
+      comp: compAtiva,
+      gravados: pagsDoMesTodos.length,
+      rodada: rodadaDoMes,
+      origemPlano: infoDoMes(compAtiva).plano,
+      cobertura: compAtiva >= INICIO_FOLHA_DIARIA ? cobertura : undefined,
+      atrasada: situacao?.atrasada,
+      antesDaJanela,
+      manuais: manuaisNoMes,
+      contasNoPlano,
+      conferencia,
+      ultimaBusca: config.ultimaBuscaMubi ?? null,
+      ultimaConciliacao: config.ultimaConciliacaoMubi ?? null,
+    }),
+    [compAtiva, pagsDoMesTodos.length, manuaisNoMes, contasNoPlano, conferencia, config.ultimaBuscaMubi, config.ultimaConciliacaoMubi, rodadaDoMes, infoDoMes, cobertura, situacao?.atrasada, antesDaJanela],
+  );
   // O pior sinal do mês vira o chip ao lado do seletor de competência.
   const sinalResumo = useMemo(() => {
     const peso: Record<Tom, number> = { ruim: 0, atencao: 1, ok: 2, neutro: 3 };
@@ -1229,6 +1314,11 @@ export default function Custos() {
   const irParaSinal = (id: Sinal["id"]) => {
     // Troca de aba primeiro e rola depois do render — rolar antes leva a um
     // alvo que ainda não existe na tela.
+    if (id === "pendencias" && compAtiva >= INICIO_FOLHA_DIARIA) {
+      setAba("sync");
+      window.setTimeout(() => document.getElementById("pendencias-mensais")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+      return;
+    }
     if (id === "pendencias") {
       setAba("global");
       // O aviso de pendências mora DENTRO do "Resumo do mês", que recolhe e
@@ -1477,7 +1567,7 @@ export default function Custos() {
     <div className="mb-4 space-y-2">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
             <div className="min-w-0 flex-1">
-              <FaixaMeses competencias={competencias} ativa={compAtiva} onEscolher={setComp} info={infoDoMes} hoje={hojeIso} />
+              <FaixaMeses competencias={competenciasVisiveis} ativa={compAtiva} onEscolher={setComp} info={infoDoMes} hoje={hojeIso} />
             </div>
             {compAtiva && sinalResumo && (
               <button
@@ -1491,14 +1581,14 @@ export default function Custos() {
               </button>
             )}
           </div>
-          {competencias.length > 0 && <LegendaMeses />}
+          {competenciasVisiveis.length > 0 && <LegendaMeses />}
           {diaria && situacao && (
             <details className={"rounded-xl border px-3 py-2 text-xs " + (situacao.alerta
               ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-brand-ink")}>
               <summary className="cursor-pointer">
                 <strong>Folha do Mubisys · todos os dias às 5h de Brasília</strong>
                 {" · "}{situacao.estado}{situacao.quando && " · última conclusão em " + situacao.quando}
-                {diaria.length > 0 && <> · {situacao.gravados} alterações na última consulta · {situacao.revisar} títulos para conferir</>}
+                {diaria.length > 0 && <> · {situacao.concluidas} {situacao.concluidas === 1 ? "competência concluída" : "competências concluídas"} · {situacao.gravados} {situacao.gravados === 1 ? "alteração" : "alterações"} no conjunto · {situacao.revisar} para conferir · {situacao.abertos} em aberto</>}
               </summary>
               <p className="mt-2">Cada mês mostra as alterações da última consulta. Uma nova leitura pode confirmar pagamentos já registrados sem fazer novas gravações. A competência considera vencimentos do dia 16 ao dia 15 do mês seguinte.</p>
               {diaria.map(m => (
@@ -1515,7 +1605,7 @@ export default function Custos() {
                         </>}
                   </span>
                   <button type="button" className="btn-outline" disabled={buscandoMubi || emAndamento(m)}
-                    onClick={() => { if (competencias.includes(m.competencia)) setComp(m.competencia); setAba("sync"); setCompMubi(m.competencia); void buscarHistorico([m.competencia]); }}>
+                    onClick={() => { setComp(m.competencia); setAba("sync"); setCompMubi(m.competencia); void buscarHistorico([m.competencia]); }}>
                     Conferir {compLabel(m.competencia)}
                   </button>
                 </div>
@@ -1523,12 +1613,13 @@ export default function Custos() {
             </details>
           )}
           {podeGerir(sessao) && compAtiva >= INICIO_FOLHA_DIARIA && (
-            <section aria-label="Conferência da folha do mês"
+            <section id="pendencias-mensais" aria-label="Conferência da folha do mês"
               className={`rounded-xl border p-3 text-sm ${cobertura.parcial ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-brand-ink"}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <strong>{compLabel(compAtiva)} · {cobertura.parcial ? "Folha parcial" : "Pagamentos registrados"}</strong>
-                  <p>{cobertura.cobertas} de {cobertura.quadro} pessoas do quadro com pagamento confirmado · {cobertura.pagos} pagamentos à equipe</p>
+                  <strong>{compLabel(compAtiva)} · {antesDaJanela ? "Período ainda não iniciado" : cobertura.parcial ? "Folha parcial" : "Pagamentos registrados"}</strong>
+                  {antesDaJanela ? <p>Os vencimentos desta competência começam no dia 16.</p> :
+                    <p>{cobertura.cobertas} de {cobertura.quadro} {cobertura.quadro === 1 ? "pessoa" : "pessoas"} do quadro com pagamento confirmado · {cobertura.pagos} {cobertura.pagos === 1 ? "pagamento" : "pagamentos"} à equipe</p>}
                 </div>
                 <button type="button" className="btn-outline" disabled={buscandoMubi || !!diaria?.some(m => m.competencia === compAtiva && emAndamento(m))}
                   onClick={() => { setCompMubi(compAtiva); setAba("sync"); void buscarHistorico([compAtiva]); }}>
@@ -1544,7 +1635,10 @@ export default function Custos() {
                   {cobertura.pendentes > 0 && <> · {cobertura.pendentes} pendentes no RH</>}
                 </p>
               )}
-              {cobertura.semBaixa.length > 0 && (
+              {motivos.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5 text-xs" aria-label="Motivos para conferir no Mubi">
+                {motivos.map(m => <span key={m} className="rounded-md border border-amber-300 bg-white/70 px-2 py-1">{m}</span>)}
+              </div>}
+              {!antesDaJanela && cobertura.semBaixa.length > 0 && (
                 <details className="mt-2 text-xs">
                   <summary className="cursor-pointer font-semibold">{cobertura.semBaixa.length} pessoas sem baixa confirmada neste mês</summary>
                   <p className="my-2">Confira o vínculo, a data de admissão e eventuais afastamentos ou saídas. Clique em uma pessoa para ver a ficha financeira.</p>
@@ -1572,6 +1666,40 @@ export default function Custos() {
 
       {aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
 
+      <div aria-live="polite" className="mb-3">
+            {varrendo && (
+              <div className="rounded-lg border border-brand-200 bg-brand-50/50 px-3 py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs font-medium text-brand-ink">
+                    Consultando o Mubi · {varrendo.feitos} de {varrendo.total} mês(es)
+                    {varrendo.onde ? ` · ${varrendo.onde}` : ""}
+                  </p>
+                  <button className="btn-ghost h-7 px-2 py-0 text-xs text-red-600"
+                    onClick={() => { cancelarVarreduraRef.current = true; }}>
+                    Parar
+                  </button>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white">
+                  <div className="h-full rounded-full bg-brand transition-all"
+                    style={{ width: `${varrendo.total ? (varrendo.feitos / varrendo.total) * 100 : 0}%` }} />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Ao parar, somente os meses lidos por inteiro entram na prévia.
+                </p>
+              </div>
+            )}
+            {buscandoMubi && !varrendo && (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                Cada página do Mubisys costuma levar de 30 segundos a 1 minuto.
+                {paginaFolhaEmBusca && ` Páginas consultadas: ${paginaFolhaEmBusca}.`}
+              </p>
+            )}
+            {erroMubi && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              <p>{erroMubi}</p>
+              {repetirMeses.length > 0 && <button type="button" className="btn-outline" disabled={buscandoMubi}
+                onClick={() => void buscarHistorico(repetirMeses)}>Tentar de novo · {repetirMeses.length} mês(es)</button>}
+            </div>}
+      </div>
       <Tabs
         ativa={aba}
         aoMudar={setAba}
@@ -2156,7 +2284,7 @@ export default function Custos() {
             icon: <Coins className="h-4 w-4" />,
             conteudo: <AdicionaisAno pagamentos={historicoEquipe} hoje={new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })} ocupado={buscandoMubi}
               conferir={mes => {
-                if (competencias.includes(mes)) setComp(mes);
+                if (competencias.includes(mes) || diaria?.some(m => m.competencia === mes)) setComp(mes);
                 setCompMubi(mes);
                 setAba("sync");
                 void buscarHistorico([mes]);
@@ -2552,14 +2680,14 @@ export default function Custos() {
                       >
                         <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70">{s.rotulo}</p>
                         <p className="mt-0.5 text-sm font-semibold tabular-nums">{s.valor}</p>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-80">{s.detalhe}</p>
+                        <p className="mt-0.5 text-[11px] leading-snug opacity-80">{s.detalhe}</p>
                       </button>
                     ))}
                   </div>
                 )}
 
 
-                <ConferenciaAno pagamentos={pagamentos} pessoas={d.colaboradores} ocupado={buscandoMubi} onBuscarAno={ano => void buscarHistorico(competenciasDoAno(ano))} onBuscarMes={mes => void buscarHistorico([mes])} />
+                <ConferenciaAno pagamentos={pagamentos} pessoas={d.colaboradores} ocupado={buscandoMubi} onBuscarAno={ano => void buscarHistorico(competenciasDoAno(ano))} onBuscarMes={mes => { setComp(mes); void buscarHistorico([mes]); }} />
                 {(config.titulosForaRh ?? []).length > 0 && (
                   <Card><CardHeader title="Não faz parte do RH" /><CardBody>
                     <p className="mb-3 text-sm text-slate-500">Decisões por título do ERP. Lançamentos já gravados são preservados. Desfazer devolve o título à conferência na próxima busca ou na prévia aberta.</p>
@@ -2706,34 +2834,6 @@ export default function Custos() {
                 </button>
               </div>
             </div>
-            {varrendo && (
-              <div className="rounded-lg border border-brand-200 bg-brand-50/50 px-3 py-2">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-medium text-brand-ink">
-                    Varrendo o histórico: {varrendo.feitos} de {varrendo.total} mês(es)
-                    {varrendo.onde ? ` · ${varrendo.onde}` : ""}
-                  </p>
-                  <button className="btn-ghost h-7 px-2 py-0 text-xs text-red-600"
-                    onClick={() => { cancelarVarreduraRef.current = true; }}>
-                    Parar
-                  </button>
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white">
-                  <div className="h-full rounded-full bg-brand transition-all"
-                    style={{ width: `${varrendo.total ? (varrendo.feitos / varrendo.total) * 100 : 0}%` }} />
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Cada mês leva de 30s a 1 minuto. O que já veio é aproveitado se você parar.
-                </p>
-              </div>
-            )}
-            {buscandoMubi && !varrendo && (
-              <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                Cada página do Mubisys costuma levar de 30 segundos a 1 minuto.
-                {paginaFolhaEmBusca && ` Páginas consultadas: ${paginaFolhaEmBusca}.`}
-              </p>
-            )}
-
             {/* Resultado da busca automática: avisa sem interromper. */}
             {respostaMubi && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2">
@@ -2746,9 +2846,7 @@ export default function Custos() {
                 </button>
               </div>
             )}
-            {erroMubi && (
-              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{erroMubi}</p>
-            )}
+
 
           </CardBody>
         </Card>
@@ -2798,7 +2896,8 @@ export default function Custos() {
                   </div>
                 )}
                 {/* A varredura de 07/09/2026 virou tela: roda sozinha, toda vez. */}
-                <AuditoriaLancamentos
+                {salvandoLote && <p role="status" className="text-sm font-medium">Salvando as correções do lote. Aguarde a confirmação antes de fechar o RH.</p>}
+                <AuditoriaLancamentos key={compAtiva.slice(0, 4)} anoInicial={compAtiva.slice(0, 4)}
                   pagamentos={pagamentos as Pagamento[]}
                   colaboradores={d.colaboradores}
                   onVerPessoa={(id) => { setColabId(id); setMostrarInativos(true); setAba("custos"); }}
@@ -2832,48 +2931,16 @@ export default function Custos() {
                     void enviarColecao("colaboradores");
                     toast(`${propostas.length} pessoa(s) marcada(s) como inativa(s) com a data do último mês em que receberam.`, "sucesso");
                   }}
-                  onCorrigir={(achados) => {
-                    // Conta LANÇAMENTOS, não achados: um achado agrupado leva
-                    // dezenas de linhas junto, e o histórico tem de dizer
-                    // quantas mudaram de verdade.
-                    const linhas = (as: typeof achados) => new Set(as.flatMap((a) => a.pagamentoIds)).size;
-                    const tipos = linhas(achados.filter((a) => a.conserto?.campo === "tipo"));
-                    const comps = linhas(achados.filter((a) => a.conserto?.campo === "competencia"));
-                    // Um lançamento pode ter os DOIS defeitos: o total é de
-                    // linhas tocadas, não a soma das duas contas.
-                    const tocados = linhas(achados);
-                    emLote(`Auditoria: corrigiu ${tipos} tipo(s) e ${comps} competência(s)`, () => {
-                      for (const a of achados) {
-                        if (!a.conserto) continue;
-                        // TODOS os lançamentos do achado, não só o primeiro: um
-                        // achado pode reunir 29 linhas que pedem a mesma
-                        // decisão (o adiantamento de fevereiro na conta de
-                        // salário), e consertar uma só deixaria 28 para trás.
-                        for (const alvo of a.pagamentoIds) pagamentosColecao.atualizar(
-                          alvo,
-                          a.conserto.campo === "tipo"
-                            // `travar` vem da regra: o conserto que contraria a
-                            // conta do ERP precisa sobreviver à importação
-                            // seguinte, senão volta todo mês.
-                            ? { tipo: a.conserto.para, ...(a.conserto.travar ? { tipoTravado: true } : {}) }
-                            : { competencia: a.conserto.para },
-                        );
-                      }
-                    });
-                    toast(`${tocados} lançamento(s) corrigido(s) pela auditoria.`, "sucesso");
-                  }}
+                  salvando={salvandoLote || buscandoMubi}
+                  onCorrigir={salvarCorrecoes}
                 />
 
-                <ConferenciaTipos
+                <ConferenciaTipos anoInicial={compAtiva.slice(0, 4)}
                   pagamentos={pagamentos as Pagamento[]}
                   colaboradorPor={(id) => d.colaboradores.find((c: Colaborador) => c.id === id)}
                   nomeDe={(id) => d.colaboradores.find((c: Colaborador) => c.id === id)?.nome ?? id}
-                  onCorrigir={(divs) => {
-                    emLote(`Reclassificou ${divs.length} lançamento(s) pelo nome da conta do ERP`, () => {
-                      for (const x of divs) pagamentosColecao.atualizar(x.id, { tipo: x.para });
-                    });
-                    toast(`${divs.length} lançamento(s) reclassificado(s).`);
-                  }}
+                  salvando={salvandoLote || buscandoMubi}
+                  onCorrigir={salvarCorrecoes}
                 />
 
                 {/* ---------- Vínculos guardados ----------
@@ -3108,8 +3175,9 @@ export default function Custos() {
             onMarcarSalario={(id) => setSalariosMarcados((atual) => { const n = new Set(atual); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             cpfs={folhaPrev.cpfsAprendidos ?? []}
             onAplicar={aplicarFolha}
-            onCancelar={fecharPrevia}
+            onCancelar={() => { if (!salvandoLoteRef.current) fecharPrevia(); }}
             extras={<>
+              {salvandoLote && <p role="status" className="text-sm font-semibold">Salvando a folha neste aparelho. Aguarde a confirmação.</p>}
               {/* Conta de pessoa que o filtro recusou. O filtro é por CÓDIGO e o
                   contador muda código: sem este aviso, a faxina simplesmente
                   para de aparecer e o mês fecha menor sem ninguém notar. */}

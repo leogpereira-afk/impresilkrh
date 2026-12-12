@@ -14,6 +14,8 @@
 //                      e última conciliação, cada um com tom (ok / atenção /
 //                      ruim). Zero aqui NUNCA é resultado: mês sem plano de
 //                      contas mostra "ausente", não "R$ 0,00" de rateio.
+import type { MesDiario } from "./folhaDiaria";
+import type { coberturaFolha } from "./folhaDiariaCobertura";
 import { TIPOS_BASE_ENCARGOS } from "./encargos";
 import { tituloPago } from "./mubiPagamentos";
 import type { DiagnosticoCompetencia } from "./custos";
@@ -177,6 +179,11 @@ export interface EntradaSinais {
   conferencia: Pick<DiagnosticoCompetencia, "estado" | "semSalario">;
   ultimaBusca: Config["ultimaBuscaMubi"];
   ultimaConciliacao: Config["ultimaConciliacaoMubi"];
+  origemPlano?: "contador" | "erp" | null;
+  rodada?: MesDiario;
+  cobertura?: ReturnType<typeof coberturaFolha>;
+  antesDaJanela?: boolean;
+  atrasada?: boolean;
 }
 
 const dataHora = (iso: string) => {
@@ -255,7 +262,7 @@ export function sinaisDaCompetencia(e: EntradaSinais): Sinal[] {
   // --- Plano de contas ----------------------------------------------------
   let plano: Sinal;
   if (contasNoPlano > 0) {
-    plano = { id: "plano", rotulo: "Plano de contas", valor: `${contasNoPlano} contas`, tom: "ok", detalhe: "Rateio e Custo Global calculados com a planilha do contador." };
+    plano = { id: "plano", rotulo: "Plano de contas", valor: `${contasNoPlano} ${contasNoPlano === 1 ? "conta" : "contas"}`, tom: "ok", detalhe: "Rateio e Custo Global calculados com a planilha do contador." };
   } else if (gravados > 0) {
     plano = { id: "plano", rotulo: "Plano de contas", valor: "ausente", tom: "ruim", detalhe: "Sem a planilha do contador, rateio e Custo Global ficam INDISPONÍVEIS — não zerados." };
   } else {
@@ -273,7 +280,7 @@ export function sinaisDaCompetencia(e: EntradaSinais): Sinal[] {
     id: "pendencias", rotulo: "Pendências",
     valor: total === 0 ? "nenhuma" : String(total),
     tom: total === 0 ? "ok" : conferencia.estado === "incompleta" ? "ruim" : "atencao",
-    detalhe: total === 0 ? "Todo mundo com adiantamento tem salário, e todo título tem dono." : itens.join(" · "),
+    detalhe: total === 0 ? "Sem alertas na conferência local e na última busca manual disponível para este mês." : itens.join(" · "),
   };
 
   // --- Última conciliação -------------------------------------------------
@@ -293,5 +300,45 @@ export function sinaisDaCompetencia(e: EntradaSinais): Sinal[] {
     };
   }
 
+  // A tela nova usa o mesmo recorte da faixa mensal. As consultas manuais
+  // continuam disponíveis para o histórico fora da rotina diária.
+  if (e.origemPlano === "erp" && contasNoPlano > 0) plano.detalhe = "Plano importado do Mubisys para este mês.";
+  if (e.cobertura) {
+    const c = e.cobertura;
+    const r = e.rodada?.competencia === comp ? e.rodada : undefined;
+    const fim = r?.estado === "concluida" ? r : undefined;
+    const lida = !!fim && typeof fim.resumo.revisar === "number" && typeof fim.resumo.abertos === "number";
+    const quantos = fim?.resumo.revisar ?? 0;
+    const abertos = fim?.resumo.abertos ?? 0;
+    const faltam = e.antesDaJanela ? 0 : c.semBaixa.length;
+    const pontos = [
+      abertos && `${abertos} em aberto no Mubi`,
+      faltam && `${faltam} ${faltam === 1 ? 'pessoa' : 'pessoas'} sem baixa`,
+      c.indefinidos.length && `${c.indefinidos.length} sem confirmação no RH`,
+      c.pendentes && `${c.pendentes} pendentes no RH`,
+      semSalario && !e.antesDaJanela && `${semSalario} com adiantamento sem salário`,
+      naoCasados && ultimaBusca && (!fim?.concluidaEm || Date.parse(ultimaBusca.em) > Date.parse(fim.concluidaEm)) && `${naoCasados} sem vínculo na busca manual`,
+    ].filter(Boolean);
+    const alerta = !!(quantos || pontos.length || !lida || e.atrasada);
+    const hora = new Date(fim?.concluidaEm ?? "");
+    const quando = Number.isFinite(hora.getTime()) ? hora.toLocaleString("pt-BR", {
+      timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+    }) : "";
+    const consulta = r?.estado === "falha" ? "Falhou" : r && !fim ? "Em andamento" : "Sem confirmação";
+    return [
+      { id: "folha", rotulo: "Folha do RH", valor: `${gravados} registros`, tom: alerta ? "atencao" : "ok",
+        detalhe: e.antesDaJanela ? "O período de vencimentos começa no dia 16." :
+          `${c.pagos} ${c.pagos === 1 ? "pagamento" : "pagamentos"} à equipe · ${c.cobertas} de ${c.quadro} com baixa confirmada.` },
+      plano,
+      { id: "pendencias", rotulo: "Pendências do mês", tom: alerta ? "atencao" : "ok",
+        valor: quantos ? `${quantos} títulos para conferir` : pontos.length ? "Revisar" : !lida || e.atrasada ? "A confirmar" : "Sem alertas",
+        detalhe: pontos.join(" · ") || (quantos ? "Confira os motivos no resumo do mês." :
+          !lida || e.atrasada ? "A consulta diária ainda precisa ser confirmada." : "Sem alertas na consulta e no quadro deste mês.") },
+      { id: "conciliacao", rotulo: "Consulta diária · Brasília", valor: fim ? quando || "Concluída" : consulta,
+        tom: r?.estado === "falha" ? "ruim" : alerta ? "atencao" : "ok",
+        detalhe: fim && lida ? `${e.atrasada ? "Em atraso · " : ""}${fim.resumo.iguais ?? 0} já registrados · ${fim.resumo.gravados ?? 0} ${fim.resumo.gravados === 1 ? 'alteração' : 'alterações'} nesta consulta.`
+          : "Os registros do RH continuam visíveis. Confira este mês no Mubi." },
+    ];
+  }
   return [folha, plano, pendencias, conciliacao];
 }
