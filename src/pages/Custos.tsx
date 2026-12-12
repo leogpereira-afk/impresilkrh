@@ -342,6 +342,7 @@ export default function Custos() {
   // Busca no ERP Mubisys
   const [compMubi, setCompMubi] = useState<string>(() => config.ultimaBuscaMubi?.competencia || ultimaComp || hojeIso);
   const [buscandoMubi, setBuscandoMubi] = useState(false);
+  const [paginaFolhaEmBusca, setPaginaFolhaEmBusca] = useState<number | null>(null);
   const [erroMubi, setErroMubi] = useState("");
   // Resultado da busca automática, esperando o RH querer revisar.
   const [respostaMubi, setRespostaMubi] = useState<RespostaMubi | null>(null);
@@ -638,8 +639,9 @@ export default function Custos() {
     if (!/^\d{4}-\d{2}$/.test(competencia)) { setErroMubi("Escolha o mês."); return; }
     setBuscandoMubi(true);
     setErroMubi("");
+    setRespostaMubi(null);
     try {
-      const r = await buscarPagamentosMubi(competencia);
+      const r = await buscarPagamentosMubi(competencia, setPaginaFolhaEmBusca);
       ultimaFalhaMubi = null;
       const vinculos = config.vinculosMubi ?? {};
       const { registros, naoCasados } = paraRegistrosDoRh(r.linhas, d.colaboradores, vinculos, config.vinculosMubiTitulo ?? {}, config.titulosForaRh ?? []);
@@ -649,13 +651,12 @@ export default function Custos() {
         // tem 141 gravados" na própria tela, sem ninguém precisar deduzir.
         consultados: r.linhas.length, naoCasados: naoCasados.length, truncado: !!r.truncado,
       } });
-      if (r.linhas.length === 0 && registros.length === 0 && naoCasados.length === 0) {
-        if (abrirPrevia) setErroMubi(`O Mubisys não tem lançamentos de pessoal em ${compLabel(competencia)}.`);
-        return;
+      // Mostra o resultado mesmo com zero baixas: em aberto e fora da folha
+      // ainda são úteis para entender o que o ERP encontrou.
+      setRespostaMubi(r);
+      if (abrirPrevia && (r.linhas.length > 0 || r.truncado)) {
+        previaDoMubi(r, vinculos);
       }
-      // Busca automática não abre janela por cima do que a pessoa está fazendo:
-      // guarda o resultado e avisa; a prévia abre quando ela quiser.
-      if (abrirPrevia) previaDoMubi(r, vinculos); else setRespostaMubi(r);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Falha ao consultar o Mubisys.";
       if (abrirPrevia) { setErroMubi(msg); toast(msg, "erro"); }
@@ -667,30 +668,29 @@ export default function Custos() {
         setErroMubi(`Não consegui falar com o ERP agora (${msg}). A tela mostra o que já estava gravado — use "Buscar do Mubisys" para tentar de novo.`);
       }
     } finally {
+      setPaginaFolhaEmBusca(null);
       setBuscandoMubi(false);
     }
   };
 
-  // Busca automática ao abrir a tela: só do mês corrente e no máximo uma vez a
-  // cada 6 horas (a chamada ao ERP leva ~40s e não pode virar rotina a cada
-  // clique). O resultado vira um aviso, não um modal.
+  // Ao abrir a tela, consulta a competência exibida. Uma tentativa por
+  // abertura, respeitando o intervalo de 6 horas para a mesma competência.
   const jaBuscouRef = useRef(false);
   useEffect(() => {
-    if (jaBuscouRef.current || !podeGerir(sessao)) return;
-    const agora = new Date();
-    const compAtual = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}`;
+    if (jaBuscouRef.current || !compAtiva || !podeGerir(sessao)) return;
     const ultima = config.ultimaBuscaMubi;
-    const recente = ultima?.competencia === compAtual && ultima.em
-      && agora.getTime() - new Date(ultima.em).getTime() < 6 * 60 * 60 * 1000;
+    const recente = ultima?.competencia === compAtiva && ultima.em
+      && Date.now() - new Date(ultima.em).getTime() < 6 * 60 * 60 * 1000;
     // Se o ERP acabou de recusar a conversa, espera meia hora antes de insistir
     // (a chamada custa ~40s e a falha costuma durar alguns minutos).
-    const falhouHaPouco = ultimaFalhaMubi?.competencia === compAtual
-      && agora.getTime() - ultimaFalhaMubi.em < ESPERA_APOS_FALHA_MS;
-    if (recente || falhouHaPouco) return;
+    const falhouHaPouco = ultimaFalhaMubi?.competencia === compAtiva
+      && Date.now() - ultimaFalhaMubi.em < ESPERA_APOS_FALHA_MS;
     jaBuscouRef.current = true;
-    void buscarDoMubi(compAtual, false);
+    if (recente || falhouHaPouco) return;
+    setCompMubi(compAtiva);
+    void buscarDoMubi(compAtiva, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessao]);
+  }, [compAtiva, sessao]);
 
   // PLANO DE CONTAS SOZINHO (pedido do Léo, 07/09/2026: "se resolve na
   // sincronização automática"). Ao abrir um mês que tem folha e não tem plano
@@ -2201,8 +2201,16 @@ export default function Custos() {
                 {pagsDoColab.length === 0 ? (
                   <EmptyState
                     title="Sem pagamentos nesta competência"
-                    description="Não há folha lançada para este colaborador no mês selecionado."
+                    description="Nenhum pagamento confirmado para esta pessoa no mês selecionado."
                     icon={<Coins className="h-8 w-8" />}
+                    acao={podeGerir(sessao) && (
+                      <button type="button" className="btn-outline" onClick={() => {
+                        setCompMubi(compAtiva);
+                        setAba("sync");
+                      }}>
+                        <RefreshCw className="h-4 w-4" /> Conferir mês no Mubisys
+                      </button>
+                    )}
                   />
                 ) : (
                   <div className="grid gap-4 lg:grid-cols-2">
@@ -2690,7 +2698,8 @@ export default function Custos() {
             )}
             {buscandoMubi && !varrendo && (
               <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                O Mubisys costuma levar de 30 segundos a 1 minuto para responder. Pode deixar a tela aberta.
+                Cada página do Mubisys costuma levar de 30 segundos a 1 minuto.
+                {paginaFolhaEmBusca && ` Páginas consultadas: ${paginaFolhaEmBusca}.`}
               </p>
             )}
 
@@ -2698,11 +2707,11 @@ export default function Custos() {
             {respostaMubi && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2">
                 <p className="text-xs text-slate-700">
-                  O ERP tem <b>{respostaMubi.linhas.length} lançamento(s) de pessoal</b> em {compLabel(respostaMubi.competencia)} — {vinculadosDaResposta} já vinculado(s) ao cadastro.
-                  {respostaMubi.truncado && <span className="text-red-700"> Atenção: a lista veio incompleta (o mês tem mais títulos do que a busca traz de uma vez).</span>}
+                  Em {compLabel(respostaMubi.competencia)}, a busca encontrou <b>{respostaMubi.linhas.length} título(s) pago(s) de pessoal</b> e <b>{respostaMubi.naoPagas?.length ?? 0} em aberto ou sem baixa confirmada</b>. {vinculadosDaResposta} pagamento(s) vinculado(s) a uma ficha na prévia.
+                  {respostaMubi.truncado && <span className="text-red-700"> A busca veio incompleta. Confira a cobertura antes de aplicar.</span>}
                 </p>
                 <button className="btn-outline h-8 px-3 py-0 text-xs" onClick={() => previaDoMubi(respostaMubi, config.vinculosMubi ?? {})}>
-                  Revisar e aplicar
+                  Abrir prévia
                 </button>
               </div>
             )}

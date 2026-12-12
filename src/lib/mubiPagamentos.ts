@@ -149,7 +149,7 @@ export const ehOrigemGenerica = (nomeMubi: string): boolean => ORIGEM_GENERICA.t
 const pedacoCasa = (a: string, b: string) => a === b || a.startsWith(b) || b.startsWith(a);
 
 /** Busca os pagamentos de pessoal de um mês no Mubisys. */
-export async function buscarPagamentosMubi(competencia: string, page?: number): Promise<RespostaMubi> {
+async function buscarPaginaMubi(competencia: string, page: number): Promise<RespostaMubi> {
   if (!supabase || !FN_MUBI_PAGAMENTOS) throw new Error("Nuvem não configurada.");
   const { data: sessao } = await supabase.auth.getSession();
   const token = sessao?.session?.access_token;
@@ -158,7 +158,7 @@ export async function buscarPagamentosMubi(competencia: string, page?: number): 
   const r = await fetch(FN_MUBI_PAGAMENTOS, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify(page ? { competencia, page } : { competencia }),
+    body: JSON.stringify({ competencia, page }),
   });
   const corpo = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(corpo?.erro || `Falha ao consultar o Mubisys (${r.status}).`);
@@ -171,7 +171,7 @@ export async function buscarPagamentosMubi(competencia: string, page?: number): 
  * O TIPO é decidido aqui, no cliente, pelo NOME da conta do contador — ver
  * lib/tipoDoPlano. A Edge Function ainda manda um `tipo`, mas ele só vale
  * quando nem o nome nem o código da conta dizem nada. Toda linha do ERP passa
- * por `buscarPagamentosMubi`, então este é o único lugar que precisa disso.
+ * por `buscarPaginaMubi`, então este é o único lugar que precisa disso.
  */
 /** Título que o ERP cancelou ou estornou: não é dinheiro, não entra. */
 export const tituloCancelado = (status: unknown): boolean => /CANCEL|ESTORN/i.test(String(status ?? ""));
@@ -243,7 +243,7 @@ export async function buscarCompetenciaCompleta(
   competencia: string,
   aoProgredir?: (pagina: number, totalPaginas: number) => void,
   cancelado?: () => boolean,
-): Promise<{ linhas: LinhaMubi[]; paginas: number; incompleta: boolean; contasForaDaFolha: ContaForaDaFolha[]; contasForaOmitidas: number; idsForaDaFolha: string[]; naoPagas: LinhaMubi[] }> {
+): Promise<{ linhas: LinhaMubi[]; paginas: number; incompleta: boolean; contasForaDaFolha: ContaForaDaFolha[]; contasForaOmitidas: number; idsForaDaFolha: string[]; naoPagas: LinhaMubi[]; totalTitulosNoMes: number }> {
   const TETO_PAGINAS = 40;
   const linhas: LinhaMubi[] = [];
   const fora: (ContaForaDaFolha[] | undefined)[] = [];
@@ -252,11 +252,13 @@ export async function buscarCompetenciaCompleta(
   const idsFora = new Set<string>();
   let pagina = 1;
   let totalPaginas = 1;
+  let totalTitulosNoMes = 0;
   let incompleta = false;
 
   for (;;) {
     if (cancelado?.()) { incompleta = true; break; }
-    const r = await buscarPagamentosMubi(competencia, pagina);
+    const r = await buscarPaginaMubi(competencia, pagina);
+    totalTitulosNoMes += Number(r.totalTitulosNoMes) || 0;
     linhas.push(...r.linhas);
     if (r.truncado) incompleta = true;
     fora.push(r.contasForaDaFolha);
@@ -271,7 +273,16 @@ export async function buscarCompetenciaCompleta(
     pagina++;
     if (pagina > TETO_PAGINAS) { incompleta = true; break; }
   }
-  return { linhas, paginas: totalPaginas, incompleta, contasForaDaFolha: juntarForaDaFolha(fora), contasForaOmitidas: foraOmitidas, idsForaDaFolha: [...idsFora], naoPagas };
+  return { linhas, paginas: totalPaginas, incompleta, totalTitulosNoMes, contasForaDaFolha: juntarForaDaFolha(fora), contasForaOmitidas: foraOmitidas, idsForaDaFolha: [...idsFora], naoPagas };
+}
+
+/** Consulta um mês usando a mesma paginação da varredura histórica. */
+export async function buscarPagamentosMubi(
+  competencia: string,
+  aoProgredir?: (pagina: number, totalPaginas: number) => void,
+): Promise<RespostaMubi> {
+  const { incompleta, ...resultado } = await buscarCompetenciaCompleta(competencia, aoProgredir);
+  return { ...resultado, competencia, truncado: incompleta, buscadoEm: new Date().toISOString() };
 }
 
 /**

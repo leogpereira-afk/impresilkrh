@@ -1,11 +1,16 @@
 // Casamento dos pagamentos do ERP com o cadastro. Errar aqui joga salário na
 // pessoa errada (ou some do custo dela), então os casos são os REAIS que
 // apareceram na conferência de julho/2026 contra o Mubisys.
-import { describe, it, expect } from "vitest";
-import { casarColaborador, casarPelaDescricao, separarNaoPagos, tituloPago, montarPagamento, competenciaDe, montarPrevia, sugerirSalarios, sugerirVinculo, paraRegistros, type LinhaMubi, normalizarLinhas, tituloEmAberto, tituloCancelado, ehOrigemGenerica } from "./mubiPagamentos";
+import { describe, it, expect, vi } from "vitest";
+import { buscarPagamentosMubi, casarColaborador, casarPelaDescricao, separarNaoPagos, tituloPago, montarPagamento, competenciaDe, montarPrevia, sugerirSalarios, sugerirVinculo, paraRegistros, type LinhaMubi, normalizarLinhas, tituloEmAberto, tituloCancelado, ehOrigemGenerica } from "./mubiPagamentos";
 import { conciliarPagamentos } from "./custos";
 import type { Pagamento } from "@/data/types";
 import type { Colaborador } from "@/data/types";
+
+vi.mock("./supabase", () => ({
+  supabase: { auth: { getSession: async () => ({ data: { session: { access_token: "teste" } } }) } },
+  FN_MUBI_PAGAMENTOS: "https://exemplo.test/pagamentos",
+}));
 
 const c = (id: string, nome: string) => ({ id, nome }) as Colaborador;
 
@@ -24,6 +29,29 @@ const linha = (nome: string, extra: Partial<LinhaMubi> = {}): LinhaMubi => ({
   planoContas: "2.1.1-Salário", tipo: "Salário", descricao: "",
   valor: 100, dataVencimento: "2026-07-05", dataPagamento: "2026-07-05",
   status: "Pago", formaPagamento: "PIX", centroCusto: "", ...extra,
+});
+
+describe("buscarPagamentosMubi", () => {
+  it("busca além da quarta página e preserva os títulos em aberto na prévia", async () => {
+    const paginasLidas: number[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      const { page } = JSON.parse(init.body);
+      paginasLidas.push(page);
+      const linhas = page === 1 ? [linha("Pessoa fictícia", { idMubi: "aberto", status: "PENDENTE" })]
+        : page === 5 ? [linha("Pessoa fictícia", { idMubi: "pago" })] : [];
+      return { ok: true, json: async () => ({ totalTitulosNoMes: linhas.length, paginas: 5, temMais: page < 5, linhas }) };
+    });
+
+    try {
+      const resposta = await buscarPagamentosMubi("2026-11");
+      expect(paginasLidas).toEqual([1, 2, 3, 4, 5]);
+      expect(resposta).toMatchObject({ competencia: "2026-11", truncado: false, totalTitulosNoMes: 2 });
+      expect(resposta.linhas.map((l) => l.idMubi)).toEqual(["pago"]);
+      expect(resposta.naoPagas?.map((l) => l.idMubi)).toEqual(["aberto"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("casarColaborador", () => {
