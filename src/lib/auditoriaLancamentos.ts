@@ -199,7 +199,7 @@ export function auditarLancamentos(
            substituir a régua do dinheiro por um palpite de texto. */
         const texto = String(p.descricao ?? "").split("·")[0].trim().toLowerCase();
         const marcado = MARCADORES_DA_DESCRICAO.find(([rx]) => rx.test(texto))?.[1];
-        if (marcado && marcado !== p.tipo) {
+        if (marcado && marcado !== p.tipo && !p.tipoTravado) {
           /* UM ACHADO POR (CONTA → TIPO), não por lançamento. Os 29
              adiantamentos de fevereiro na conta de salário são UMA decisão —
              29 linhas iguais só fariam o dono clicar 29 vezes no mesmo "sim".

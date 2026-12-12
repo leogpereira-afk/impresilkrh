@@ -81,7 +81,7 @@ export function FaixaMeses({
           const { folha, plano } = tem ? info(c) : { folha: false, plano: null };
           const corrente = hoje === c;
           const descricao = tem
-            ? `${MESES_PT[i]}/${ano}${folha ? ", com folha" : ""}${plano === "contador" ? ", plano do contador" : plano === "erp" ? ", plano do ERP" : ""}`
+            ? `${MESES_PT[i]}/${ano}${folha ? ", com folha" : !plano ? ", consulta do ERP sem dados locais" : ""}${plano === "contador" ? ", plano do contador" : plano === "erp" ? ", plano do ERP" : ""}`
             : `${MESES_PT[i]}/${ano}: sem folha e sem plano`;
           return (
             <button
@@ -126,7 +126,7 @@ export function LegendaMeses() {
       <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-gold" /> folha</span>
       <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-current text-brand" /> plano do contador</span>
       <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full ring-1 ring-inset ring-brand" /> plano do ERP</span>
-      <span className="text-slate-400">· mês apagado: sem folha e sem plano</span>
+      <span className="text-slate-400">· meses indisponíveis ficam apagados</span>
     </p>
   );
 }

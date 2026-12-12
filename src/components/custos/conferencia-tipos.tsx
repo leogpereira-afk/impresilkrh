@@ -2,11 +2,12 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, ListChecks, Wand2 } from "lucide-react";
 import { Pessoa } from "@/components/ui/pessoa";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
-import { ConfirmDialog } from "@/components/ui/modal";
+import { PreviaCorrecao } from "./previa-correcao";
+import type { CorrecaoFolha } from "@/lib/correcaoFolha";
 import { formatBRL } from "@/lib/format";
 import { compLabel } from "@/lib/custos";
 import { corDoTipo } from "@/lib/folha";
-import { conferirTipos, type Divergencia } from "@/lib/conferirTipos";
+import { conferirTipos } from "@/lib/conferirTipos";
 import type { Pagamento } from "@/data/types";
 
 const MOSTRAR = 60;
@@ -24,15 +25,19 @@ export function ConferenciaTipos({
   colaboradorPor,
   nomeDe,
   onCorrigir,
+  salvando = false,
+  anoInicial,
 }: {
   pagamentos: Pagamento[];
   /** Para a conferência saber quem é sócio — em sócio a conta do ERP não manda. */
   colaboradorPor?: (id: string) => { id: string; ehDirecao?: boolean; statusId?: string } | undefined;
   nomeDe: (colaboradorId: string) => string;
-  onCorrigir: (divergencias: Divergencia[]) => void;
+  onCorrigir: (divergencias: CorrecaoFolha[], antes: Pagamento[]) => void;
+  salvando?: boolean;
+  anoInicial?: string;
 }) {
   const r = useMemo(() => conferirTipos(pagamentos, colaboradorPor), [pagamentos, colaboradorPor]);
-  const [confirmar, setConfirmar] = useState(false);
+  const [confirmar, setConfirmar] = useState<{ itens: CorrecaoFolha[]; antes: Pagamento[] } | null>(null);
   const n = r.divergencias.length;
   const tudoCerto = n === 0;
 
@@ -44,8 +49,8 @@ export function ConferenciaTipos({
         icon={<ListChecks className="h-5 w-5" />}
         action={
           !tudoCerto ? (
-            <button type="button" className="btn-primary" onClick={() => setConfirmar(true)}>
-              <Wand2 className="h-4 w-4" /> Corrigir {n} lançamento{n === 1 ? "" : "s"}
+            <button type="button" className="btn-primary" disabled={salvando} onClick={() => setConfirmar({ itens: r.divergencias.map(x => ({ pagamentoIds: [x.id], conserto: { campo: "tipo", para: x.para } })), antes: pagamentos })}>
+              <Wand2 className="h-4 w-4" /> Revisar tipos por ano
             </button>
           ) : undefined
         }
@@ -56,7 +61,7 @@ export function ConferenciaTipos({
           <div>
             <p className="font-semibold">
               {r.conferiveis === 0 ? "Sem dados suficientes para conferir a classificação" : tudoCerto
-                ? `Todos os ${r.conferiveis} lançamentos conferíveis estão no tipo que a conta diz.`
+                ? `Todos os ${r.conferiveis} lançamentos conferíveis seguem a conta ou têm tipo fixado.`
                 : `${n} de ${r.conferiveis} lançamentos estão num tipo diferente do que a conta do contador diz.`}
             </p>
             <p className="mt-0.5 text-xs opacity-80">
@@ -111,13 +116,8 @@ export function ConferenciaTipos({
           </>
         )}
       </CardBody>
-      <ConfirmDialog
-        aberto={confirmar}
-        onFechar={() => setConfirmar(false)}
-        onConfirmar={() => { setConfirmar(false); onCorrigir(r.divergencias); }}
-        titulo={`Corrigir ${n} lançamento${n === 1 ? "" : "s"}`}
-        mensagem="Cada lançamento passa para o tipo que o nome da conta do contador indica. Pessoa, mês, valor e data não mudam. A alteração sobe para a nuvem e fica no histórico."
-      />
+      {confirmar && <PreviaCorrecao proposta={confirmar} anoInicial={anoInicial} nomeDe={nomeDe}
+        onFechar={() => setConfirmar(null)} onCorrigir={onCorrigir} />}
     </Card>
   );
 }

@@ -53,7 +53,7 @@ export function conferirTipos(
     conferiveis++;
     const quem = colaboradorPor?.(p.colaboradorId) ?? null;
     const para = tipoSocietario(plano, quem) ?? tipoDoPlanoErp(plano, p.tipo);
-    if (para !== p.tipo) {
+    if (para !== p.tipo && !p.tipoTravado) {
       divergencias.push({ id: p.id, colaboradorId: p.colaboradorId, competencia: p.competencia, de: p.tipo, para, plano, valor: Number(p.valor) || 0 });
     }
   }

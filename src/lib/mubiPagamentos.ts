@@ -155,15 +155,55 @@ async function buscarPaginaMubi(competencia: string, page: number): Promise<Resp
   const token = sessao?.session?.access_token;
   if (!token) throw new Error("Faça login novamente para buscar do Mubisys.");
 
-  const r = await fetch(FN_MUBI_PAGAMENTOS, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ competencia, page }),
+  let resp: RespostaMubi | undefined;
+  // Esta função só lê o ERP. Uma segunda tentativa é limitada à página
+  // interrompida, sem repetir meses, gravar ou contornar falhas de acesso.
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const controlador = new AbortController();
+    const limite = setTimeout(() => controlador.abort(), 90000);
+    try {
+      const r = await fetch(FN_MUBI_PAGAMENTOS, {
+        method: "POST", signal: controlador.signal,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ competencia, page }),
+      });
+      if (!r.ok) {
+        if (!tentativa && [408, 502, 503, 504].includes(r.status)) continue;
+        throw new Error(r.status === 401 || r.status === 403
+          ? "Confirme o acesso ao RH para consultar o Mubisys."
+          : `O Mubisys não concluiu a página ${page} (${r.status}).`);
+      }
+      resp = await r.json();
+      break;
+    } catch (erro) {
+      if (controlador.signal.aborted || erro instanceof TypeError || erro instanceof SyntaxError) {
+        if (tentativa === 0) continue;
+        throw new Error(`Falha na leitura da página ${page} do Mubisys. Tente consultar o mês novamente.`);
+      }
+      throw erro;
+    } finally {
+      clearTimeout(limite);
+    }
+  }
+  if (!resp || !Array.isArray(resp.linhas) || (resp.competencia !== undefined && resp.competencia !== competencia)
+    || (resp.pagina !== undefined && resp.pagina !== page)
+    || (resp.temMais !== undefined && typeof resp.temMais !== "boolean")
+    || (resp.paginas !== undefined && (!Number.isInteger(resp.paginas) || resp.paginas < 0))
+    || (!resp.temMais && resp.paginas > page && !resp.truncado && resp.pagina !== undefined)) {
+    throw new Error(`Resposta incompleta ou de outro período na página ${page}. Consulte o mês novamente.`);
+  }
+  const cruas = resp.linhas.map(l => {
+    if (!l || !String(l.idMubi ?? "").trim()) throw new Error(`Título sem identificação na página ${page}.`);
+    // A exceção para planilhas antigas sem status não vale para uma nova consulta.
+    const status = String(l.status ?? "").trim();
+    const dia = String(l.dataPagamento ?? "");
+    const dataValida = /^\d{4}-\d{2}-\d{2}$/.test(dia) && Number.isFinite(Date.parse(dia))
+      && new Date(dia).toISOString().slice(0, 10) === dia;
+    if (!status || (tituloPago(status) && (!/^(PAG[OA]|QUITAD[OA]|BAIXAD[OA]|LIQUIDAD[OA]|COMPENSAD[OA])$/i.test(status)
+      || !dataValida || !Number.isFinite(l.valor) || l.valor <= 0)))
+      return { ...l, status: "SEM CONFIRMAÇÃO" };
+    return l;
   });
-  const corpo = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(corpo?.erro || `Falha ao consultar o Mubisys (${r.status}).`);
-  const resp = corpo as RespostaMubi;
-  const cruas = resp.linhas ?? [];
   return { ...resp, linhas: normalizarLinhas(cruas), naoPagas: separarNaoPagos(cruas) };
 }
 
@@ -254,10 +294,16 @@ export async function buscarCompetenciaCompleta(
   let totalPaginas = 1;
   let totalTitulosNoMes = 0;
   let incompleta = false;
+  const titulos = new Set<string>();
 
   for (;;) {
     if (cancelado?.()) { incompleta = true; break; }
     const r = await buscarPaginaMubi(competencia, pagina);
+    for (const l of [...r.linhas, ...(r.naoPagas ?? [])]) {
+      const id = String(l.idMubi);
+      if (titulos.has(id)) throw new Error("O ERP repetiu um título na mesma competência. Refaça a consulta.");
+      titulos.add(id);
+    }
     totalTitulosNoMes += Number(r.totalTitulosNoMes) || 0;
     linhas.push(...r.linhas);
     if (r.truncado) incompleta = true;
@@ -282,7 +328,8 @@ export async function buscarPagamentosMubi(
   aoProgredir?: (pagina: number, totalPaginas: number) => void,
 ): Promise<RespostaMubi> {
   const { incompleta, ...resultado } = await buscarCompetenciaCompleta(competencia, aoProgredir);
-  return { ...resultado, competencia, truncado: incompleta, buscadoEm: new Date().toISOString() };
+  if (incompleta) throw new Error("O Mubisys não entregou todas as páginas do mês. Refaça a consulta.");
+  return { ...resultado, competencia, truncado: false, buscadoEm: new Date().toISOString() };
 }
 
 /**
@@ -331,14 +378,15 @@ export async function buscarHistoricoMubi(
       // Um mês que falha NÃO derruba a varredura inteira: o ERP cai, dá tempo
       // limite ou vem 500 num mês qualquer, e perder os outros 11 por causa
       // dele seria pior. As falhas voltam listadas para o RH tentar de novo.
+      if (r.incompleta) throw new Error("Consulta interrompida antes da última página.");
       linhas.push(...r.linhas);
       fora.push(r.contasForaDaFolha);
       naoPagas.push(...(r.naoPagas ?? []));
       foraOmitidas += Number(r.contasForaOmitidas) || 0;
       for (const id of r.idsForaDaFolha) idsFora.add(id);
       competenciasLidas.push(comp);
-      if (r.incompleta) truncado = true;
     } catch (e) {
+      truncado = true;
       falhas.push({ competencia: comp, erro: e instanceof Error ? e.message : "falha" });
     }
   }
@@ -347,15 +395,18 @@ export async function buscarHistoricoMubi(
   // O mesmo título pode voltar em duas competências vizinhas (a janela 16→15 faz
   // um vencimento de virada aparecer nas duas buscas). Fica só uma cópia — senão
   // a prévia mostraria o dobro de linhas antes mesmo de gravar.
-  const vistos = new Set<string>();
-  const unicas = linhas.filter((l) => {
+  const vistos = new Map<string, LinhaMubi>();
+  for (const l of [...linhas, ...naoPagas]) {
     const k = String(l.idMubi);
-    if (!k || vistos.has(k)) return false;
-    vistos.add(k);
-    return true;
-  });
-
-  return { linhas: unicas, buscadoEm: new Date().toISOString(), truncado, falhas, competenciasLidas, contasForaDaFolha: juntarForaDaFolha(fora), contasForaOmitidas: foraOmitidas, idsForaDaFolha: [...idsFora], naoPagas };
+    const anterior = vistos.get(k);
+    if (anterior && JSON.stringify(anterior) !== JSON.stringify(l))
+      throw new Error("Um mesmo título voltou diferente entre os meses. Consulte novamente antes de aplicar.");
+    vistos.set(k, l);
+  }
+  const unicas = [...vistos.values()];
+  return { linhas: unicas.filter(l => tituloPago(l.status)), buscadoEm: new Date().toISOString(), truncado, falhas,
+    competenciasLidas, contasForaDaFolha: juntarForaDaFolha(fora), contasForaOmitidas: foraOmitidas,
+    idsForaDaFolha: [...idsFora], naoPagas: separarNaoPagos(unicas) };
 }
 
 /** Lista de competências (AAAA-MM) de `meses` atrás até a atual, da mais nova para a mais antiga. */

@@ -56,7 +56,7 @@ function lerCfg(): CfgSync {
 // mesmo evento que o store usa.
 function guardar(chave: string, valor: string): boolean {
   if (!temWindow) return true;
-  try { if (!gravarArmazem(chaveLocal(chave), valor)) throw new Error("sem espaço"); return true; } catch {
+  try { return gravarArmazem(chaveLocal(chave), valor); } catch {
     try { window.dispatchEvent(new CustomEvent("impresilk:armazenamento-cheio", { detail: { key: chave } })); } catch { /* ignora */ }
     return false;
   }

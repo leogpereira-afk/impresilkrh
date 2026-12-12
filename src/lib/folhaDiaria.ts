@@ -6,7 +6,7 @@ export type MesDiario = {
   rodada: string;
   estado: "aguardando" | "enviada" | "processando" | "concluida" | "falha";
   concluidaEm: string | null;
-  resumo: Partial<Record<"gravados" | "novos" | "atualizados" | "vincular" | "codigosSemVinculo" | "abertos" | "revisar" | "iguais" | "duplicados" | "divergencias", number>>;
+  resumo: Partial<Record<"gravados" | "novos" | "atualizados" | "vincular" | "codigosSemVinculo" | "abertos" | "revisar" | "iguais" | "duplicados" | "divergencias", number>> & { motivos?: Record<string, number> };
 };
 
 export function useFolhaDiaria(permitida: boolean) {
@@ -32,6 +32,22 @@ export function useFolhaDiaria(permitida: boolean) {
   return meses;
 }
 
+const rotulos: Record<string, string> = {
+  semVinculo: "sem vínculo seguro", generico: "origem genérica", cnpj: "conferir CNPJ",
+  identificador: "identificador", conta: "conta a conferir", valor: "valor a conferir", data: "data a conferir",
+  estado: "situação da baixa", conflito: "vínculo conflitante",
+};
+export function motivosDaConsulta(m?: MesDiario) {
+  if (m?.estado !== "concluida" || !m.resumo.revisar) return [];
+  const motivos = Object.entries(m.resumo.motivos ?? {})
+    .filter(([k, n]) => Object.prototype.hasOwnProperty.call(rotulos, k) && Number.isInteger(n) && n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${n} ${rotulos[k]}`);
+  if (m.resumo.duplicados) motivos.push(`${m.resumo.duplicados} duplicidades`);
+  if (m.resumo.divergencias) motivos.push(`${m.resumo.divergencias} divergências`);
+  return motivos;
+}
+
 export const emAndamento = (m: MesDiario) => m.estado !== "concluida" && m.estado !== "falha";
 export function situacaoDiaria(meses: MesDiario[], agora = Date.now()) {
   const finalizados = meses.filter(m => m.estado === "concluida");
@@ -49,5 +65,7 @@ export function situacaoDiaria(meses: MesDiario[], agora = Date.now()) {
   }) : "";
   const estado = !meses.length ? "Status indisponível" : falha ? "Falha na atualização"
     : atrasada ? "Atualização atrasada" : emCurso ? "Atualizando" : "Consulta concluída";
-  return { estado, quando, gravados, revisar, alerta: !meses.length || falha || atrasada || revisar > 0 };
+  const abertos = finalizados.reduce((n, m) => n + (m.resumo.abertos ?? 0), 0);
+  return { estado, quando, gravados, revisar, abertos, concluidas: finalizados.length, atrasada,
+    alerta: !meses.length || falha || atrasada || revisar > 0 || abertos > 0 };
 }

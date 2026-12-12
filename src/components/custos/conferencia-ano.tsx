@@ -31,7 +31,7 @@ export function ConferenciaAno({ pagamentos, pessoas, ocupado, onBuscarAno, onBu
       <button className="btn-primary" disabled={ocupado} onClick={()=>onBuscarAno(ano)}>{ocupado?'Consulta em andamento…':`Conferir ${ano} inteiro no ERP`}</button>
       <button className="btn-outline" disabled={!filtradas.length} onClick={exportar}>Exportar linhas filtradas</button>
     </div>
-    <p className="mt-3 text-sm text-slate-600">{r.linhas.length} lançamentos no RH · {r.linhas.filter(l=>l.motivos.length>0).length} com pontos para conferir. A consulta anual lê janeiro a dezembro, página por página, e abre uma prévia para sua escolha. Não aplica pagamentos.</p>
+    <p className="mt-3 text-sm text-slate-600">{r.linhas.length} lançamentos no RH · {r.linhas.filter(l=>l.motivos.length>0).length} com alertas nos registros locais. A contagem do Mubi inclui títulos que ainda podem estar fora do RH. A consulta anual abre uma prévia sem gravar pagamentos.</p>
     <p className="mt-1 text-xs text-slate-500">Ter registros não comprova que o mês está completo. “Confirmado” abaixo significa estado de pagamento gravado, não conferência recente com o ERP. Meses futuros podem não ter títulos.</p>
     <details className="mt-4 rounded-xl border border-slate-200 p-3">
       <summary className="cursor-pointer text-sm font-semibold">Ver cobertura mês a mês</summary>
