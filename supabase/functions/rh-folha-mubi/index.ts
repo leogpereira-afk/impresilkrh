@@ -1,7 +1,7 @@
 // Trabalhador dedicado. Sem rota de consulta, sem CORS e sem entrada de
 // dados financeiros por HTTP. Só uma reserva emitida pelo banco permite ler.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { avaliarTitulo, validarPagina, type PessoaFolha } from "../_shared/folhaDiaria.ts";
+import { avaliarTitulo, fichasPorTitulo, validarPagina, type PessoaFolha } from "../_shared/folhaDiaria.ts";
 import { codigoDoPlano, nomeDoPlano, tipoDoPlanoErp } from "../_shared/folhaTipos.ts";
 import { idGravado, idsAnteriores } from "../_shared/idPessoa.ts";
 import { decidirPaginacao } from "../_shared/paginacao.ts";
@@ -19,22 +19,26 @@ function moeda(v: unknown) {
   const n = /^(\d+|\d{1,3}(\.\d{3})+),\d+$/.test(s) ? s.replaceAll(".", "").replace(",", ".") : s;
   return /^\d+(\.\d+)?$/.test(n) ? Number(n) : NaN;
 }
-async function registros(colecao: string): Promise<Registro[]> {
+async function registros(colecao: string, competencia?: string): Promise<Registro[]> {
   const lista: Registro[] = [];
   for (let inicio = 0; ; inicio += 500) {
-    const { data, error } = await admin.from("registros").select("registro")
+    const consulta = admin.from("registros").select("registro")
       .eq("colecao", colecao).eq("apagado", false).order("id").range(inicio, inicio + 499);
+    if (competencia) consulta.eq("registro->>competencia", competencia);
+    const { data, error } = await consulta;
     if (error || !data) throw new Error("Leitura incompleta");
     for (const r of data) lista.push(r.registro);
     if (data.length < 500) return lista;
   }
 }
 async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim: string) {
-  const [fichas, plano, cfg, gestores] = await Promise.all([
+  const [fichas, plano, cfg, gestores, pagamentos] = await Promise.all([
     registros("colaboradores"), registros("planoContas"),
     admin.from("config_global").select("config").eq("id", true).single(),
     admin.from("perfis").select("colaborador_id").eq("perfil", "ADMIN_RH"),
+    registros("pagamentos", tarefa.competencia),
   ]);
+  const fichasAnteriores = fichasPorTitulo(pagamentos, tarefa.competencia);
   if (!cfg.data?.config || cfg.error || !fichas.length || gestores.error) throw new Error("Cadastro indisponível");
   const config = cfg.data.config;
   const master = Deno.env.get("RH_MASTER_COLAB_ID");
@@ -44,7 +48,7 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
     impedida: !idGravado(p) || !!p.idPessoaBloqueado || p.ehDirecao === true || p.statusId === "direcao"
       || p.id === master || (!master && gestores.data?.some(g => g.colaborador_id === p.id)),
   }));
-  const referencias = prepararReferenciasPessoas(pessoas, Object.keys(config.vinculosMubiTitulo ?? {}));
+  const referencias = prepararReferenciasPessoas(pessoas, [...Object.keys(config.vinculosMubiTitulo ?? {}), ...fichasAnteriores.keys()]);
   const contador = plano.filter(p => p.origem !== "erp" && p.codigo && p.competencia);
   const mes = contador.map(p => texto(p.competencia)).sort().pop();
   if (!mes) throw new Error("Sem referência contábil");
@@ -68,14 +72,21 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
       || contaApontadaAoSocio({ codigo, nome, equivaleA }, config.vinculosSocioConta ?? {});
     const contaFolha = deFolha(codigo) || deFolha(equivaleA ?? "");
     if (!incluirPagamentoNaConferencia(i, referencias, contaFolha, sigilosa)) continue;
-    linhas.push(avaliarTitulo({
+    const documentos = [...new Set([i.origem_cnpj, i.origem_cpf, i.origem_cpf_cnpj]
+      .map(texto).filter(Boolean).map(d => d.replace(/\D/g, "") || "invalido"))];
+    const origemIndividual = texto(i.origem_tipo).toLowerCase() === "colaborador";
+    const candidato = avaliarTitulo({
       idMubi: texto(i.id), nome: texto(i.origem).replace(/^colab\s*:\s*/i, ""),
-      cpfCnpj: texto(i.origem_cnpj) || null, planoContas, tipo: tipoDoPlanoErp(planoContas),
+      cpfCnpj: documentos[0] || null, conflitoDocumento: documentos.length > 1, origemIndividual,
+      fichaDoTitulo: fichasAnteriores.get(texto(i.id)), planoContas, tipo: tipoDoPlanoErp(planoContas),
       descricao: [...new Set([texto(i.descricao), texto(i.despesa)].filter(Boolean))].join(" · "),
       dataVencimento: texto(i.data_vencimento).slice(0, 10),
       dataPagamento: texto(i.data_pagamento).slice(0, 10) || null, status: texto(i.status),
       valorBaixado: moeda(i.valor_pagamento), valorTitulo: moeda(i.valor_titulo), contaFolha,
-    }, pessoas, config, contexto));
+    }, pessoas, config, contexto);
+    // Diagnóstico apenas de presença de chaves. Não copia o documento ou o ID de origem.
+    linhas.push({ ...candidato, origemIndividual, temCodigo: origemIndividual && [i.origem_id, i.id_origem, i.origem_codigo]
+      .some(v => /^[1-9]\d*$/.test(texto(v))), temCpf: documentos.some(d => d.length === 11) });
   }
   return linhas;
 }

@@ -13,6 +13,10 @@ export type TituloDiario = {
   dataVencimento: string; dataPagamento: string | null; descricao: string;
   planoContas: string; status: string; valorBaixado: number; valorTitulo: number;
   contaFolha: boolean;
+  // Somente a ficha já gravada sob o ID deste mesmo título, nunca a de outro mês.
+  fichaDoTitulo?: string;
+  conflitoDocumento?: boolean;
+  origemIndividual?: boolean;
 };
 type Contexto = { competencia: string; hoje: string; inicio: string; fim: string };
 const digitos = (s: string) => s.replace(/\D/g, "");
@@ -26,6 +30,17 @@ const dinheiro = (n: number) => n > 0 && Number.isSafeInteger(Math.round(n * 100
 
 // Sem um ID ou CPF inequívoco, exige uma escolha anterior do RH. Nenhum
 // pedaço de nome, conta genérica ou prefixo de CPF autoriza uma gravação.
+export function fichasPorTitulo(registros: Record<string, unknown>[], competencia: string) {
+  const vinculados = new Map<string,string>();
+  for (const p of registros) {
+    const titulo = String(p.idMubi ?? "");
+    if (!titulo || p.competencia !== competencia) continue;
+    const pode = p.id === "mubi-" + titulo && !p.manual && !p.tipoTravado && !p._apagado && !vinculados.has(titulo);
+    vinculados.set(titulo, pode ? String(p.colaboradorId ?? "") : "");
+  }
+  return vinculados;
+}
+
 function identificar(l: TituloDiario, pessoas: PessoaFolha[], cfg: Config) {
   const indicios: { id: string; via: string }[] = [];
   const unico = (c: PessoaFolha[], via: string) =>
@@ -40,11 +55,16 @@ function identificar(l: TituloDiario, pessoas: PessoaFolha[], cfg: Config) {
   for (const m of texto.matchAll(/\b(?:ID|IDENT(?:IDADE)?)\s*[:#.-]?\s*(\d{6})\b|#(\d{6})\b/gi)) {
     unico(pessoas.filter(p => p.ids.includes(m[1] || m[2])), "id");
   }
+  // O ERP também pode exibir o ID sem o prefixo. Só o aceitamos como
+  // identificação quando a origem individual inteira é o número.
+  if (l.origemIndividual && /^\d{6}$/.test(l.nome.trim()))
+    unico(pessoas.filter(p => p.ids.includes(l.nome.trim())), "id");
   const titulo = cfg.vinculosMubiTitulo?.[l.idMubi];
   if (titulo) indicios.push({ id: titulo, via: "titulo" });
   const origem = chave(l.nome);
   const vinculo = origem && !generica.test(origem) && cfg.vinculosMubi?.[origem];
   if (vinculo) indicios.push({ id: vinculo, via: "vinculo" });
+  if (l.fichaDoTitulo !== undefined) indicios.push({ id: l.fichaDoTitulo, via: "existente" });
   const alvo = indicios[0];
   if (!alvo?.id || indicios.some(i => i.id !== alvo.id)) return;
   const [pessoa, repetida] = pessoas.filter(p => p.id === alvo.id);
@@ -59,20 +79,27 @@ function identificar(l: TituloDiario, pessoas: PessoaFolha[], cfg: Config) {
 
 export function avaliarTitulo(l: TituloDiario, pessoas: PessoaFolha[], cfg: Config, ctx: Contexto) {
   const idMubi = l.idMubi;
-  const rever = { idMubi, motivo: "revisar" };
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(idMubi)) return rever;
+  const rever = (detalhe: string) => ({ idMubi, motivo: "revisar", detalhe });
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(idMubi)) return rever("identificador");
   if (cfg.titulosForaRh?.includes(idMubi)) return { idMubi, motivo: "excluido" };
   const status = l.status.trim().toUpperCase();
   if (/^(PENDENTE|ABERTO|EM ABERTO|VENCIDO|A PAGAR)$/.test(status) && !l.dataPagamento && !l.valorBaixado)
     return { idMubi, motivo: "aberto" };
-  if (!/^(PAG[OA]|QUITAD[OA]|BAIXAD[OA]|LIQUIDAD[OA]|COMPENSAD[OA])$/.test(status)) return rever;
-  if (!l.contaFolha || !l.tipo || ["Outros", "Arrendamento", "Retirada"].includes(l.tipo)
-    || !dinheiro(l.valorBaixado) || !dinheiro(l.valorTitulo)
-    || Math.round(l.valorBaixado * 100) !== Math.round(l.valorTitulo * 100)
-    || !dataValida(l.dataVencimento) || l.dataVencimento < ctx.inicio || l.dataVencimento > ctx.fim
-    || !l.dataPagamento || !dataValida(l.dataPagamento) || l.dataPagamento > ctx.hoje) return rever;
+  if (!/^(PAG[OA]|QUITAD[OA]|BAIXAD[OA]|LIQUIDAD[OA]|COMPENSAD[OA])$/.test(status)) return rever("estado");
+  if (!l.contaFolha || !l.tipo || ["Outros", "Arrendamento", "Retirada"].includes(l.tipo)) return rever("conta");
+  if (!dinheiro(l.valorBaixado) || !dinheiro(l.valorTitulo)
+    || Math.round(l.valorBaixado * 100) !== Math.round(l.valorTitulo * 100)) return rever("valor");
+  if (!dataValida(l.dataVencimento) || l.dataVencimento < ctx.inicio || l.dataVencimento > ctx.fim
+    || !l.dataPagamento || !dataValida(l.dataPagamento) || l.dataPagamento > ctx.hoje) return rever("data");
+  if (l.conflitoDocumento) return rever("conflito");
   const vinculo = identificar(l, pessoas, cfg);
-  if (!vinculo) return rever;
+  if (!vinculo) {
+    if (l.cpfCnpj && digitos(l.cpfCnpj).length === 14) return rever("cnpj");
+    if (l.fichaDoTitulo !== undefined || l.cpfCnpj || cfg.vinculosMubiTitulo?.[idMubi]
+      || /\b(?:ID|IDENT(?:IDADE)?)\s*[:#.-]?\s*\d{6}\b|#\d{6}\b/i.test(l.nome + " " + l.descricao))
+      return rever("conflito");
+    return rever(!chave(l.nome) || generica.test(chave(l.nome)) ? "generico" : "semVinculo");
+  }
   return { idMubi, motivo: "seguro", pagamento: {
     id: "mubi-" + idMubi, idMubi, casadoPor: vinculo.via, colaboradorId: vinculo.id,
     competencia: ctx.competencia, tipo: l.tipo, valor: Math.round(l.valorBaixado * 100) / 100,

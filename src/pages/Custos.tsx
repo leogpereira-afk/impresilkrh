@@ -1506,7 +1506,12 @@ export default function Custos() {
                   <span><strong>{compLabel(m.competencia)}</strong>{" · "}
                     {m.estado === "falha" ? "Consulta interrompida. Dados anteriores preservados."
                       : emAndamento(m) ? "Aguardando conclusão"
-                      : <>{m.resumo.gravados} gravados · {m.resumo.iguais} já registrados · {m.resumo.abertos} em aberto · {m.resumo.revisar} para conferir</>}
+                      : <>
+                          {m.resumo.atualizados === undefined ? <>{m.resumo.gravados} gravados</> :
+                            <>{m.resumo.novos} novos · {m.resumo.atualizados} baixas atualizadas</>}
+                          {" · "}{m.resumo.iguais} já registrados · {m.resumo.abertos} em aberto · {m.resumo.revisar} para conferir
+                          {!!m.resumo.vincular && <strong> ({m.resumo.vincular} sem vínculo individual)</strong>}
+                        </>}
                   </span>
                   <button type="button" className="btn-outline" disabled={buscandoMubi || emAndamento(m)}
                     onClick={() => { setAba("sync"); setCompMubi(m.competencia); void buscarHistorico([m.competencia]); }}>

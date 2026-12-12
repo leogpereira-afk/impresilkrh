@@ -96,7 +96,31 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     expect(await contar("pagamentos")).toBe(5);
     for (let i = 0; i < 3; i++) await db.query("select rh_folha_falhou($1,'erp')", [await autorizar()]);
     expect(await um("select estado x from rh_folha.fila")).toBe("falha");
+    await migration("20261212023000_rh_folha_mubi_agosto");
+    await expect(db.query("select rh_folha.conciliar('2026-07','[]'::jsonb)")).rejects.toThrow(/fora do período/);
+    const anterior = { ...pagamento("orig", 39).pagamento, competencia: "2026-08", dataPagamento: "2026-09-02",
+      pagoEm: null, statusErp: null, descricao: "Texto informativo da ficha" };
+    const baixado = { ...anterior, pagoEm: "2026-09-02", statusErp: "PAGO", casadoPor: "existente", descricao: "Outro texto" };
+    await db.query("insert into registros(colecao,id,registro) values('pagamentos',$1,$2::jsonb)", [anterior.id, JSON.stringify(anterior)]);
+    const conferir = (p: object) => um("select rh_folha.conciliar('2026-08',$1::jsonb) x",
+      [JSON.stringify([{ idMubi: "orig", motivo: "seguro", pagamento: p }])]);
+    expect(await conferir({ ...baixado, valor: 40 })).toMatchObject({ gravados: 0, divergencias: 1 });
+    expect(await conferir({ ...baixado, tipo: "Outro" })).toMatchObject({ gravados: 0 });
+    expect(await conferir(baixado)).toMatchObject({ gravados: 1, novos: 0, atualizados: 1 });
+    expect(await conferir(baixado)).toMatchObject({ gravados: 0, iguais: 1 });
+    expect(await um("select registro x from registros where id='mubi-orig'"))
+      .toEqual({ ...anterior, pagoEm: "2026-09-02", statusErp: "PAGO" });
+    const incerto = { ...baixado, idMubi: "faltou", id: "mubi-faltou", valor: 75 };
+    const retido = await um("select rh_folha.conciliar('2026-08',$1::jsonb) x", [JSON.stringify([
+      { motivo: "seguro", idMubi: "faltou", pagamento: incerto }, { motivo: "revisar", idMubi: "na", detalhe: "semVinculo" },
+      { motivo: "revisar", idMubi: "nc", detalhe: "generico" }, { motivo: "revisar", idMubi: "nb", detalhe: "conta" }])]);
+    expect(retido).toMatchObject({ revisar: 4, gravados: 0, vincular: 2, motivos: { semVinculo: 1, generico: 1, conta: 1 } });
     await migration("20261212020100_rh_folha_mubi_agenda");
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null");
+    await migration("20261212023100_rh_folha_mubi_reconferir");
+    expect(await um("select min(competencia) x from rh_folha.fila")).toBe("2026-08");
+    expect(await um("select count(*)::int x from rh_folha.fila where estado='enviada'")).toBe(1);
+    await expect(migration("20261212023100_rh_folha_mubi_reconferir")).rejects.toThrow(/consulta atual/);
     expect(await um("select hora x from agenda where nome='rh-folha-mubi-diaria'")).toBe("0 8 * * *");
   } finally { await db.close(); }
 }, 30000);

@@ -6,7 +6,7 @@ export type MesDiario = {
   rodada: string;
   estado: "aguardando" | "enviada" | "processando" | "concluida" | "falha";
   concluidaEm: string | null;
-  resumo: Partial<Record<"gravados" | "abertos" | "revisar" | "iguais" | "duplicados" | "divergencias", number>>;
+  resumo: Partial<Record<"gravados" | "novos" | "atualizados" | "vincular" | "abertos" | "revisar" | "iguais" | "duplicados" | "divergencias", number>>;
 };
 
 export function useFolhaDiaria(permitida: boolean) {

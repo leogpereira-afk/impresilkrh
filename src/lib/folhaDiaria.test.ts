@@ -1,6 +1,6 @@
 // Exemplos inteiramente fictícios.
 import { describe, expect, it } from "vitest";
-import { avaliarTitulo, validarPagina, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
+import { avaliarTitulo, fichasPorTitulo, validarPagina, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
 import { tipoDoPlanoErp } from "./tipoDoPlano";
 import { tipoDoPlanoErp as tipoDoServidor } from "../../supabase/functions/_shared/folhaTipos";
 
@@ -38,6 +38,24 @@ describe("lançamento diário da folha", () => {
     for (const caso of [{ dataPagamento: null }, { dataPagamento: "2026-10-11" }, { dataVencimento: "2026-10-16" },
       { dataVencimento: "2026-09-31" }, { valorBaixado: 0 }, { valorBaixado: 14 }, { idMubi: "" },
       { tipo: "Outros" }, { contaFolha: false }]) expect(ler(caso).motivo).toBe("revisar");
+  });
+  it("conserva a ligação do próprio título sem usar nomes ou outras competências", () => {
+    const legado = { id: "mubi-teste", idMubi: "teste", colaboradorId: "uma", competencia: "2026-08" };
+    const mapear = (itens: Record<string, unknown>[]) => fichasPorTitulo(itens, "2026-08").get("teste");
+    expect(mapear([legado])).toBe("uma");
+    expect(mapear([{ ...legado, competencia: "2026-07" }])).toBeUndefined();
+    for (const bloqueio of [{ manual: true }, { tipoTravado: true }, { _apagado: true }, { id: "outra" }])
+      expect(mapear([{ ...legado, ...bloqueio }])).toBe("");
+    expect(mapear([legado, legado])).toBe("");
+    expect(ler({ cpfCnpj: null, fichaDoTitulo: "uma" })).toMatchObject({ motivo: "seguro", pagamento: { casadoPor: "existente" } });
+    expect(ler({ fichaDoTitulo: "outra" })).toMatchObject({ motivo: "revisar", detalhe: "conflito" });
+    expect(ler({ cpfCnpj: null, nome: pessoas[1].ids[0], origemIndividual: true })).toMatchObject({ motivo: "seguro", pagamento: { colaboradorId: "outra" } });
+    expect(ler({ cpfCnpj: null, nome: pessoas[1].ids[0] }).motivo).toBe("revisar");
+    expect(ler({ cpfCnpj: null })).toMatchObject({ detalhe: "semVinculo" });
+    expect(ler({ cpfCnpj: null, nome: "Colaboradores" })).toMatchObject({ detalhe: "generico" });
+    expect(ler({ conflitoDocumento: true })).toMatchObject({ detalhe: "conflito" });
+    expect(ler({ valorBaixado: 1 })).toMatchObject({ detalhe: "valor" });
+    expect(ler({ contaFolha: false })).toMatchObject({ detalhe: "conta" });
   });
   it("protege a paginação e a classificação da tela", () => {
     expect(() => validarPagina([], 1, 1, 2, true)).toThrow();

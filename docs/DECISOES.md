@@ -94,3 +94,7 @@ O dono pediu: “quero que a ficha excluída suma na hora no outro acesso, sem e
 ## D-022 · 11/12/2026 · Importação diária da folha por API
 
 O dono pediu “tem que ser todo dia” e confirmou “Sim, publicar e ativar a gravação diária” no chat do RH. Exceção à D-005 restrita à rotina no servidor. Às 5h de Brasília, consultar o Contas a Pagar do Mubisys em leitura, recuperar desde setembro de 2026 e registrar no RH apenas títulos baixados com vínculo seguro. A rotina guarda o antes e o depois para desfazer. Duplicidades e divergências ficam para conferência. A D-005 continua valendo para as demais correções, inclusive as manuais de folha. Implementação em rh-folha-mubi, nas migrações rh_folha_mubi e no Financeiro do RH. Registrado por Codex.
+
+## D-023 · 11/12/2026 · Ampliar a reconciliação até agosto de 2026
+
+O dono pediu atualizar os pagamentos e delimitou no chat “Atualizar só de agosto de 2026 em diante”. Substitui o mês inicial da D-022. Mantém as proteções e a leitura do ERP. Um título já ligado à mesma ficha pode receber o estado e a data real de baixa se número, competência, pessoa, tipo, valor e vencimento coincidirem. As demais informações e os meses anteriores ficam preservados. Aplicado na rotina rh-folha-mubi e no Financeiro do RH. Registrado por Codex.
