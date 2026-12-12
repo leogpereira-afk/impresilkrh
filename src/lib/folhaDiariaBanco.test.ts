@@ -166,6 +166,16 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     expect(await entregar(autorizada, [novo])).toBe(true);
     expect(await um("select count(*)::int x from registros where id='mubi-porcodigo'")).toBe(1);
     expect(await um("select has_function_privilege('authenticated','rh_folha.codigos_comprovados(date)','execute') x")).toBe(false);
+    // O algoritmo usa provas da própria rodada, mesmo sem pendência na base.
+    await migration("20261212024500_rh_folha_mubi_base_diaria");
+    await db.exec(`update rh_folha.fila set estado='concluida',rodada='2026-08-01',
+      chamada=null,execucao=null,resumo='{"abertos":0,"vincular":0}';
+      select rh_folha.iniciar()`);
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-08");
+    expect(await um("select min(competencia) x from rh_folha.fila")).toBe("2026-08");
+    const enviosAntes = await um("select count(*) x from envios");
+    await db.exec("select rh_folha.iniciar()");
+    expect(await um("select count(*) x from envios")).toBe(enviosAntes);
     expect(await um("select hora x from agenda where nome='rh-folha-mubi-diaria'")).toBe("0 8 * * *");
   } finally { await db.close(); }
 }, 30000);
