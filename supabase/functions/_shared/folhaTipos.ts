@@ -1,3 +1,4 @@
+import { grupoAdicional, tipoPorVerba } from "./adicionais.ts";
 // Espelho da classificação de src/lib/tipoDoPlano.ts. A equivalência é testada no RH.
 export const codigoDoPlano = (plano: string): string => String(plano || "").trim().split("-")[0].trim();
 export const nomeDoPlano = (plano: string): string => {
@@ -58,6 +59,8 @@ const POR_CODIGO = new Map<string, string>([
   ["2.11.1", "Freelancer (Empreita)"],
 ]);
 export function tipoDoPlanoErp(plano: string, senao = "Outros"): string {
+  const adicional = grupoAdicional(plano);
+  if (adicional) return tipoPorVerba[adicional];
   const nome = normalizar(nomeDoPlano(plano));
   if (nome) {
     for (const [re, tipo] of POR_NOME) if (re.test(nome)) return tipo;

@@ -15,6 +15,7 @@ export const TIPOS_PAGAMENTO: { tipo: string; cor: string }[] = [
   { tipo: "Horas Extras", cor: "#0891b2" },
   { tipo: "Diária", cor: "#0e7490" },
   { tipo: "Comissão", cor: "#7c3aed" },
+  { tipo: "Honorários adicionais", cor: "#475a83" },
   { tipo: "Bônus", cor: "#a855f7" },
   { tipo: "Incentivo de Produtividade", cor: "#c2a14d" },
   { tipo: "Incentivo de Viagens", cor: "#d97706" },

@@ -98,3 +98,7 @@ O dono pediu “tem que ser todo dia” e confirmou “Sim, publicar e ativar a 
 ## D-023 · 11/12/2026 · Ampliar a reconciliação até agosto de 2026
 
 O dono pediu atualizar os pagamentos e delimitou no chat “Atualizar só de agosto de 2026 em diante”. Substitui o mês inicial da D-022. Mantém as proteções e a leitura do ERP. Um título já ligado à mesma ficha pode receber o estado e a data real de baixa se número, competência, pessoa, tipo, valor e vencimento coincidirem. As demais informações e os meses anteriores ficam preservados. Aplicado na rotina rh-folha-mubi e no Financeiro do RH. Registrado por Codex.
+
+## D-024 · 12/12/2026 · Adicionais e consulta anual do Mubisys
+
+O dono autorizou no chat publicar a visão de 2026 e ampliar as gravações seguras para janeiro de 2026. Substitui o início da D-023. Mantém a leitura do ERP e a execução diária às 5h de Brasília, com as proteções e o histórico das D-022 e D-023. O total dos adicionais por data de baixa fica separado da folha por competência. A consulta de caixa não pode lançar uma despesa em uma ficha. As demais correções continuam sujeitas à D-005. Registrado por Codex.

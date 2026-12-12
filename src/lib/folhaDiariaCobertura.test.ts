@@ -11,12 +11,14 @@ const item = (p: Partial<Pagamento> = {}): Pagamento => ({
 const pessoa = (id: string, dados = {}) => ({ id, nome: "Ficha " + id, statusId: "ativo",
   dataAdmissao: "2026-03-01", ...dados } as Colaborador);
 describe("cobertura da folha e histórico da ficha", () => {
-  it("preserva a planilha, o manual e a regra anterior a agosto", () => {
+  it("preserva a planilha, o manual e a regra anterior a janeiro de 2026", () => {
     const legado = item({ statusErp: undefined, pagoEm: null });
     expect(pagoNaFolha(legado)).toBe(false);
     expect(pagoNaFolha({ ...legado, id: "planilha", idMubi: null })).toBe(true);
     expect(pagoNaFolha({ ...legado, manual: true })).toBe(true);
-    expect(pagoNaFolha({ ...legado, competencia: "2026-07" })).toBe(true);
+    expect(pagoNaFolha({ ...legado, competencia: "2026-01" })).toBe(false);
+    expect(pagoNaFolha({ ...legado, competencia: "2026-07" })).toBe(false);
+    expect(pagoNaFolha({ ...legado, competencia: "2025-12" })).toBe(true);
     expect(baixaIndefinida(item({ pagoEm: "2026-11-31" }))).toBe(true);
     expect(baixaIndefinida(item({ pagoEm: null }))).toBe(true);
   });

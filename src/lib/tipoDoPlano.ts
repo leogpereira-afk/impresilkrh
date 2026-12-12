@@ -1,3 +1,4 @@
+import { grupoAdicional, tipoPorVerba } from "../../supabase/functions/_shared/adicionais";
 // ============================================================================
 // Conta do plano de contas do ERP → tipo de pagamento do RH.
 //
@@ -119,6 +120,8 @@ const POR_CODIGO = new Map<string, string>([
  *    já mandou, para uma função antiga no ar continuar funcionando.
  */
 export function tipoDoPlanoErp(plano: string, senao = "Outros"): string {
+  const adicional = grupoAdicional(plano);
+  if (adicional) return tipoPorVerba[adicional];
   const nome = normalizar(nomeDoPlano(plano));
   if (nome) {
     for (const [re, tipo] of POR_NOME) if (re.test(nome)) return tipo;
