@@ -2,7 +2,7 @@
 // dados financeiros por HTTP. Só uma reserva emitida pelo banco permite ler.
 import { baixasDoTitulo, periodoAdicionais, type MovimentoAdicional } from "../_shared/adicionais.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { avaliarTitulo, fichasPorTitulo, validarPagina, referenciaIndividual, type CodigoConfirmado, type PessoaFolha } from "../_shared/folhaDiaria.ts";
+import { avaliarTitulo, fichasPorTitulo, importacoesDoMes, validarPagina, referenciaIndividual, type CodigoConfirmado, type PessoaFolha } from "../_shared/folhaDiaria.ts";
 import { codigoDoPlano, nomeDoPlano, tipoDoPlanoErp } from "../_shared/folhaTipos.ts";
 import { idGravado, idsAnteriores } from "../_shared/idPessoa.ts";
 import { decidirPaginacao } from "../_shared/paginacao.ts";
@@ -39,6 +39,7 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
     admin.from("perfis").select("colaborador_id").eq("perfil", "ADMIN_RH"),
     registros("pagamentos", tarefa.competencia),
   ]);
+  const importacoes = importacoesDoMes(pagamentos, tarefa.competencia);
   const fichasAnteriores = fichasPorTitulo(pagamentos, tarefa.competencia);
   if (!cfg.data?.config || cfg.error || !fichas.length || gestores.error) throw new Error("Cadastro indisponível");
   const config = cfg.data.config;
@@ -82,18 +83,21 @@ async function conferir(itens: Registro[], tarefa: Reserva, inicio: string, fim:
       .map(texto).filter(Boolean).map(d => d.replace(/\D/g, "") || "invalido"))];
     const origemIndividual = texto(i.origem_tipo).toLowerCase() === "colaborador";
     const nomeOrigem = texto(i.origem).replace(/^colab\s*:\s*/i, "");
-    const ref = await referenciaIndividual(i, nomeOrigem, tarefa.codigos ?? {});
+    const legado = importacoes.get(texto(i.id));
+    const usaCodigo = !!legado || tarefa.competencia > "2026-08";
+    const ref = await referenciaIndividual(i, nomeOrigem, usaCodigo ? tarefa.codigos ?? {} : {});
     const candidato = avaliarTitulo({
       idMubi: texto(i.id), nome: nomeOrigem, fichaPorCodigo: ref?.ficha, rotuloDivergente: ref?.mudou,
       cpfCnpj: documentos[0] || null, conflitoDocumento: documentos.length > 1, origemIndividual,
-      fichaDoTitulo: fichasAnteriores.get(texto(i.id)), planoContas, tipo: tipoDoPlanoErp(planoContas),
+      fichaDoTitulo: legado && ref?.ficha ? legado.ficha : fichasAnteriores.get(texto(i.id)),
+      planoContas, tipo: tipoDoPlanoErp(planoContas),
       descricao: [...new Set([texto(i.descricao), texto(i.despesa)].filter(Boolean))].join(" · "),
       dataVencimento: texto(i.data_vencimento).slice(0, 10),
       dataPagamento: texto(i.data_pagamento).slice(0, 10) || null, status: texto(i.status),
       valorBaixado: moeda(i.valor_pagamento), valorTitulo: moeda(i.valor_titulo), contaFolha,
     }, pessoas, config, contexto);
     // Diagnóstico apenas de presença de chaves. Não copia o documento ou o ID de origem.
-    linhas.push({ ...candidato, codigo: ref?.codigo, rotulo: ref?.rotulo, porCodigo: !!ref?.ficha,
+    linhas.push({ ...candidato, legado: legado?.id, codigo: ref?.codigo, rotulo: ref?.rotulo, porCodigo: !!ref?.ficha,
       origemIndividual, temCodigo: origemIndividual && [i.origem_id, i.id_origem, i.origem_codigo]
       .some(v => /^[1-9]\d*$/.test(texto(v))), temCpf: documentos.some(d => d.length === 11) });
   }

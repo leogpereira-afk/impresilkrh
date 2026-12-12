@@ -44,6 +44,25 @@ export function fichasPorTitulo(registros: Record<string, unknown>[], competenci
   return vinculados;
 }
 
+// Antes da importação direta, uma planilha podia ser vinculada ao número
+// definitivo do Mubi. Esta relação, sozinha, nunca comprova a pessoa.
+export function importacoesDoMes(registros: Record<string, unknown>[], competencia: string) {
+  const encontrados = new Map<string, { id: string; ficha: string }>();
+  if (competencia < "2026-01" || competencia > "2026-06") return encontrados;
+  const vistos = new Set<string>();
+  for (const p of registros) {
+    const titulo = String(p.idMubi ?? "");
+    if (!/^\d{1,18}$/.test(titulo) || p.competencia !== competencia) continue;
+    if (vistos.has(titulo)) { encontrados.delete(titulo); continue; }
+    vistos.add(titulo);
+    const id = String(p.id ?? "");
+    if (!/^pg_(mig_\d+|up_[A-Za-z0-9]+_\d+)$/.test(id) || p.manual || p.tipoTravado || p._apagado
+      || !p.colaboradorId) continue;
+    encontrados.set(titulo, { id, ficha: String(p.colaboradorId) });
+  }
+  return encontrados;
+}
+
 function identificar(l: TituloDiario, pessoas: PessoaFolha[], cfg: Config) {
   const indicios: { id: string; via: string }[] = [];
   const unico = (c: PessoaFolha[], via: string) =>

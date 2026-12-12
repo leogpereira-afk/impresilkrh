@@ -260,5 +260,48 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     expect(await lista()).toEqual([]);
     await db.exec("update perfis set perfil='ADMIN_RH'; update config_global set config='{ \"vinculosSocioConta\":{} }'");
     expect((await lista())?.[0]).toMatchObject({dados:null});
+
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null,execucao=null,caixa=false,provas='[]'");
+    await migration("20261212105700_rh_adicionais_importacoes");
+    await db.exec("update rh_folha.fila set estado='aguardando' where competencia in ('2026-08','2026-01')");
+    await db.exec("select rh_folha.disparar()");
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-08");
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null,execucao=null");
+    // Os títulos históricos não servem para comprovar sua própria origem.
+    await db.exec(`update rh_folha.fila set referencia=rh_folha.referencia(),
+      rodada=((now() at time zone 'America/Sao_Paulo')-interval '5 hours')::date`);
+    await db.query("update rh_folha.fila set provas=rh_folha.provas_do_mes(competencia,$1::jsonb) where competencia='2026-08'",
+      [JSON.stringify([x,y])]);
+    expect(await mapa()).toMatchObject({ [codigo]: { ficha: "ficticia", rotulo } });
+    await migration("20261212105800_rh_adicionais_reconferir");
+    expect(await um("select competencia x from rh_folha.fila where estado='enviada'")).toBe("2026-01");
+    const migrado = (id: string, n: number) => ({
+      legado: id, idMubi: String(n), codigo, rotulo, origemIndividual:true, porCodigo:true, motivo:"seguro",
+      pagamento:{...janeiro,id:"mubi-"+n,idMubi:String(n),casadoPor:"vinculo",valor:n,descricao:"Sem alteração"},
+    });
+    const validos = [migrado("pg_mig_1",71),migrado("pg_up_abc_1",72)];
+    const excluidos = [migrado("pg_man_1",73),{...migrado("pg_mig_4",74),porCodigo:false},
+      {...migrado("pg_mig_5",75),rotulo:"c".repeat(64)},migrado("pg_mig_6",76),migrado("pg_mig_7",77),
+      migrado("pg_mig_8",78),migrado("pg_mig_9",79),migrado("pg_mig_10",80)];
+    for (const l of [...validos,...excluidos]) {
+      if (l.idMubi==="80") continue;
+      const anterior = {...l.pagamento,id:l.legado,statusErp:undefined,pagoEm:undefined,casadoPor:undefined,
+        descricao:"Texto original",manual:l.idMubi==="76",tipoTravado:l.idMubi==="77",
+        valor:l.idMubi==="78" ? 3 : l.pagamento.valor};
+      await db.query("insert into registros(colecao,id,registro) values('pagamentos',$1,$2::jsonb)",[l.legado,JSON.stringify(anterior)]);
+      if (l.idMubi==="79") await db.query("insert into registros(colecao,id,registro) values('pagamentos','repetido',$1::jsonb)",[JSON.stringify(anterior)]);
+    }
+    const quantidade = await contar("pagamentos");
+    const exec = await autorizar();
+    await db.exec("set role service_role");
+    expect(await entregar(exec,[...validos,...excluidos])).toBe(true);
+    await db.exec("reset role");
+    expect(await contar("pagamentos")).toBe(quantidade);
+    expect(await um("select resumo->>'atualizados' x from rh_folha.fila where competencia='2026-01'")).toBe("2");
+    for (const l of validos) expect(await um("select registro x from registros where id=$1",[l.legado]))
+      .toMatchObject({id:l.legado,idMubi:l.idMubi,pagoEm:janeiro.pagoEm,statusErp:"PAGO",descricao:"Texto original"});
+    for (const l of excluidos) expect(await um("select coalesce(registro->>'statusErp','') x from registros where id=$1",[l.legado]) || "").toBe("");
+    expect(await um("select count(*)::int x from registros where colecao='recuperacoesFolha' and registro->'tocados' @> '[{\"id\":\"pg_mig_1\"}]'")).toBe(1);
+    expect(await um("select rh_folha.conciliar('2026-01',$1::jsonb)->>'iguais' x",[JSON.stringify(validos)])).toBe("2");
   } finally { await db.close(); }
 }, 30000);
