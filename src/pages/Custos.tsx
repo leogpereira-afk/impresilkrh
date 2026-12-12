@@ -91,7 +91,8 @@ import { CARDS_CONFIDENCIAIS } from "@/data/classificacaoContas";
 import { buscarPlanoCompleto, compararPlano, competenciaEhDoContador, mesclarPlano, montarPlanoDoErp, type ComparacaoPlano, type ContaMubi, puxadaPerdeuAFolha } from "@/lib/mubiPlano";
 import { enviarColecao, apagarRegistrosNuvem, enviarConfigNuvem } from "@/lib/sync";
 import { emLote, registrarAcaoManual } from "@/lib/auditoria";
-import { idPessoa } from "@/lib/identidade";
+import { idDaPessoa, idPessoa } from "@/lib/identidade";
+import { baixaIndefinida, coberturaFolha, historicoRecebido, pagoNaFolha, recebidoNaFolha } from "@/lib/folhaDiariaCobertura";
 import type {
   ClassificacaoConta,
   ClasseCusto,
@@ -155,6 +156,8 @@ export default function Custos() {
   const planoContas = planoColecao.items;
   const classificacaoCustos = classifColecao.items;
   const pagamentos = pagamentosColecao.items;
+  // A prévia e o desfazer continuam usando a coleção original.
+  const baixas = useMemo(() => (pagamentos as Pagamento[]).filter(pagoNaFolha), [pagamentos]);
 
   // ---------- Estado (hooks SEMPRE antes de qualquer return) ----------
   // Meses do plano de contas MAIS os meses que têm folha: o plano é planilha do
@@ -197,12 +200,12 @@ export default function Custos() {
   // faltava. Junho tinha 8 pessoas assim e a tela não dizia, porque ela só
   // mostrava quem TEM pagamento.
   const faltantes = useMemo(
-    () => faltasDoMes(d.colaboradores, pagamentos as Pagamento[], compAtiva),
-    [d.colaboradores, pagamentos, compAtiva],
+    () => faltasDoMes(d.colaboradores, baixas, compAtiva),
+    [d.colaboradores, baixas, compAtiva],
   );
   const recebeuForaDoQuadro = useMemo(
-    () => pagosForaDoQuadro(d.colaboradores, pagamentos as Pagamento[], compAtiva),
-    [d.colaboradores, pagamentos, compAtiva],
+    () => pagosForaDoQuadro(d.colaboradores, baixas, compAtiva),
+    [d.colaboradores, baixas, compAtiva],
   );
   // Seletor no topo da seção individual (pedido de 02/08): por padrão a
   // navegação fica SÓ no quadro atual — as setas passavam por inativo no meio
@@ -1050,8 +1053,8 @@ export default function Custos() {
 
   // ---------- Seção 1: custo individual por colaborador ----------
   const pagsDoColab = useMemo(
-    () => pagamentos.filter((p: Pagamento) => p.colaboradorId === colabId && p.competencia === compAtiva && tituloPago(p.statusErp)),
-    [pagamentos, colabId, compAtiva],
+    () => baixas.filter(p => p.colaboradorId === colabId && p.competencia === compAtiva),
+    [baixas, colabId, compAtiva],
   );
   // Base da régua de % nos lançamentos da pessoa: tudo que ela recebeu no mês.
   const totalLancColab = useMemo(() => pagsDoColab.reduce((t: number, p: Pagamento) => t + (Number(p.valor) || 0), 0), [pagsDoColab]);
@@ -1067,7 +1070,7 @@ export default function Custos() {
     const socios = new Set(d.colaboradores.filter((c: Colaborador) => ehSocio(c)).map((c: Colaborador) => c.id));
     return (p: Pagamento) => socios.has(p.colaboradorId);
   }, [d.colaboradores]);
-  const pagamentosDaEquipe = useMemo(() => (pagamentos as Pagamento[]).filter((p) => !ehDeSocio(p)), [pagamentos, ehDeSocio]);
+  const pagamentosDaEquipe = useMemo(() => (pagamentos as Pagamento[]).filter((p) => !ehDeSocio(p) && !baixaIndefinida(p)), [pagamentos, ehDeSocio]);
   const pagsDoMes = useMemo(() => pagamentosDaEquipe.filter((p: Pagamento) => p.competencia === compAtiva && tituloPago(p.statusErp)), [pagamentosDaEquipe, compAtiva]);
   const pagsSocietariosDoMes = useMemo(
     () => (pagamentos as Pagamento[]).filter((p) => p.competencia === compAtiva && ehDeSocio(p)),
@@ -1120,8 +1123,8 @@ export default function Custos() {
   // chegando, ou faltou gente? Sem isso o mês corrente aparecia pela metade sem
   // dizer que o salário só vence no mês seguinte.
   const conferencia = useMemo(
-    () => conferirCompetencia(compAtiva, pagamentos, d.colaboradores),
-    [compAtiva, pagamentos, d.colaboradores],
+    () => conferirCompetencia(compAtiva, baixas, d.colaboradores),
+    [compAtiva, baixas, d.colaboradores],
   );
   // Mês que tem folha mas ainda não tem a planilha do contador: o rateio e os
   // encargos ficam zerados e isso precisa estar escrito, não deduzido.
@@ -1163,9 +1166,24 @@ export default function Custos() {
   // Comparar com um mês que ainda está pela metade (adiantamento sem salário)
   // dá variação falsa: o aviso vai junto do número, nos dois lados.
   const anteriorIncompleto = useMemo(
-    () => (variacao.compAnterior ? conferirCompetencia(variacao.compAnterior, pagamentos as Pagamento[], d.colaboradores).estado !== "completa" : false),
-    [variacao.compAnterior, pagamentos, d.colaboradores],
+    () => (variacao.compAnterior ? conferirCompetencia(variacao.compAnterior, baixas, d.colaboradores).estado !== "completa" : false),
+    [variacao.compAnterior, baixas, d.colaboradores],
   );
+  const cobertura = useMemo(() => coberturaFolha(compAtiva, d.colaboradores, pagamentos as Pagamento[],
+    diaria?.find(m => m.competencia === compAtiva)), [compAtiva, d.colaboradores, pagamentos, diaria]);
+  const incompletas = useMemo(() => {
+    const meses = new Set<string>();
+    for (const m of diaria ?? []) {
+      if (m.estado !== "concluida" || m.resumo.revisar || m.resumo.abertos) meses.add(m.competencia);
+    }
+    for (const p of pagamentos as Pagamento[]) {
+      if (p.competencia >= "2026-08" && !ehDeSocio(p) && !pagoNaFolha(p)) meses.add(p.competencia);
+    }
+    return meses;
+  }, [diaria, pagamentos, ehDeSocio]);
+  const semComparacao = compAtiva >= "2026-08" && (cobertura.parcial || conferencia.estado !== "completa" || anteriorIncompleto
+    || !!(variacao.compAnterior && incompletas.has(variacao.compAnterior)));
+  const ocultarMedia = compAtiva >= "2026-08" && (cobertura.parcial || totalEquipe.serie.some(m => incompletas.has(m.competencia)));
   // Estes dois falam da IMPORTAÇÃO, não do custo: contam o mês inteiro, sócio
   // incluído. Se contassem só a equipe, o chip diria "132 gravados" ao lado de
   // uma busca que vinculou 136 e acusaria 4 faltando que estão lá.
@@ -1245,18 +1263,10 @@ export default function Custos() {
   const colabSel = d.colabById.get(colabId);
 
   // ---------- Seção 1b: histórico do colaborador (mês a mês) + acumulado ----------
-  const historicoColab = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const p of pagamentos as Pagamento[]) {
-      if (p.colaboradorId !== colabId) continue;
-      // FGTS/INSS lançados por pessoa são encargo da EMPRESA — a pessoa nunca
-      // viu esse dinheiro. Este histórico é "quanto ela recebeu", então eles
-      // ficam de fora, como já fica no custoPago logo acima e na ficha.
-      if (TIPOS_ENCARGO.includes(p.tipo)) continue;
-      m.set(p.competencia, (m.get(p.competencia) ?? 0) + p.valor);
-    }
-    return [...m.keys()].sort().map((c) => ({ competencia: c, nome: compLabel(c), valor: m.get(c) ?? 0 }));
-  }, [pagamentos, colabId]);
+  const historicoColab = useMemo(
+    () => historicoRecebido(pagamentos as Pagamento[], colabId).map(x => ({ ...x, nome: compLabel(x.competencia) })),
+    [pagamentos, colabId],
+  );
 
   // ---------- Seção 2: custos coletivos (rateio) ----------
   const totais = useMemo(
@@ -1498,9 +1508,9 @@ export default function Custos() {
               <summary className="cursor-pointer">
                 <strong>Folha do Mubisys · todos os dias às 5h de Brasília</strong>
                 {" · "}{situacao.estado}{situacao.quando && " · última conclusão em " + situacao.quando}
-                {diaria.length > 0 && <> · {situacao.gravados} gravações · {situacao.revisar} para conferir</>}
+                {diaria.length > 0 && <> · {situacao.gravados} alterações na última consulta · {situacao.revisar} títulos para conferir</>}
               </summary>
-              <p className="mt-2">Só entram baixas com vínculo seguro. Títulos em aberto ficam fora do custo pago.</p>
+              <p className="mt-2">Cada mês mostra as alterações da última consulta. Uma nova leitura pode confirmar pagamentos já registrados sem fazer novas gravações. A competência considera vencimentos do dia 16 ao dia 15 do mês seguinte.</p>
               {diaria.map(m => (
                 <div key={m.competencia} className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2">
                   <span><strong>{compLabel(m.competencia)}</strong>{" · "}
@@ -1511,15 +1521,54 @@ export default function Custos() {
                             <>{m.resumo.novos} novos · {m.resumo.atualizados} baixas atualizadas</>}
                           {" · "}{m.resumo.iguais} já registrados · {m.resumo.abertos} em aberto · {m.resumo.revisar} para conferir
                           {!!m.resumo.vincular && <strong> ({m.resumo.vincular} sem vínculo individual)</strong>}
+                          {!!m.resumo.codigosSemVinculo && <span> · {m.resumo.codigosSemVinculo} códigos individuais a identificar</span>}
                         </>}
                   </span>
                   <button type="button" className="btn-outline" disabled={buscandoMubi || emAndamento(m)}
-                    onClick={() => { setAba("sync"); setCompMubi(m.competencia); void buscarHistorico([m.competencia]); }}>
+                    onClick={() => { if (competencias.includes(m.competencia)) setComp(m.competencia); setAba("sync"); setCompMubi(m.competencia); void buscarHistorico([m.competencia]); }}>
                     Conferir {compLabel(m.competencia)}
                   </button>
                 </div>
               ))}
             </details>
+          )}
+          {podeGerir(sessao) && compAtiva >= "2026-08" && (
+            <section aria-label="Conferência da folha do mês"
+              className={`rounded-xl border p-3 text-sm ${cobertura.parcial ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-brand-ink"}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <strong>{compLabel(compAtiva)} · {cobertura.parcial ? "Folha parcial" : "Pagamentos registrados"}</strong>
+                  <p>{cobertura.cobertas} de {cobertura.quadro} pessoas do quadro com pagamento confirmado · {cobertura.pagos} pagamentos à equipe</p>
+                </div>
+                <button type="button" className="btn-outline" disabled={buscandoMubi || !!diaria?.some(m => m.competencia === compAtiva && emAndamento(m))}
+                  onClick={() => { setCompMubi(compAtiva); setAba("sync"); void buscarHistorico([compAtiva]); }}>
+                  Conferir {compLabel(compAtiva)} no Mubi
+                </button>
+              </div>
+              {cobertura.parcial && (
+                <p className="mt-1 text-xs">
+                  A variação pode refletir dados incompletos. O custo pago considera apenas as baixas confirmadas e os lançamentos manuais ou de planilha válidos.
+                  {cobertura.revisar > 0 && <> · {cobertura.revisar} títulos para conferir no Mubi</>}
+                  {cobertura.abertos > 0 && <> · {cobertura.abertos} em aberto no Mubi</>}
+                  {cobertura.indefinidos.length > 0 && <> · {cobertura.indefinidos.length} no RH sem confirmação da baixa</>}
+                  {cobertura.pendentes > 0 && <> · {cobertura.pendentes} pendentes no RH</>}
+                </p>
+              )}
+              {cobertura.semBaixa.length > 0 && (
+                <details className="mt-2 text-xs">
+                  <summary className="cursor-pointer font-semibold">{cobertura.semBaixa.length} pessoas sem baixa confirmada neste mês</summary>
+                  <p className="my-2">Confira o vínculo, a data de admissão e eventuais afastamentos ou saídas. Clique em uma pessoa para ver a ficha financeira.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cobertura.semBaixa.map(c => (
+                      <button type="button" key={c.id} className="rounded-md border border-amber-300 bg-white px-2 py-1 text-left text-brand-ink hover:underline"
+                        onClick={() => { setMostrarInativos(true); setColabId(c.id); setAba("custos"); }}>
+                        {c.nome} · ID {idDaPessoa(c) ?? "a conferir"}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </section>
           )}
         </div>
       )}
@@ -1594,11 +1643,11 @@ export default function Custos() {
                       />
                       <StatCard
                         label={variacao.compAnterior ? `Contra ${compLabel(variacao.compAnterior)}` : "Contra o mês anterior"}
-                        value={variacao.temAnterior ? `${sobe ? "+" : dlt < 0 ? "−" : ""}${formatBRL(Math.abs(dlt))}` : "—"}
-                        accent={sobe ? "gold" : "green"}
-                        icon={sobe ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
-                        hint={hintVar}
-                        title={todosMotores ? `Variação por tipo:\n${todosMotores}` : undefined}
+                        value={semComparacao ? "Em conferência" : variacao.temAnterior ? `${sobe ? "+" : dlt < 0 ? "−" : ""}${formatBRL(Math.abs(dlt))}` : "—"}
+                        accent={semComparacao ? "blue" : sobe ? "gold" : "green"}
+                        icon={semComparacao ? <RefreshCw className="h-4 w-4" /> : sobe ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
+                        hint={semComparacao ? "Confira os dois meses antes de comparar custos." : hintVar}
+                        title={!semComparacao && todosMotores ? `Variação por tipo:\n${todosMotores}` : undefined}
                       />
                     </div>
                   );
@@ -1771,7 +1820,7 @@ export default function Custos() {
 
                 {pagsDoMes.length === 0 ? (
                   <EmptyState
-                    title="Sem pagamentos neste mês"
+                    title="Sem pagamentos confirmados neste mês"
                     description="Não há folha lançada nesta competência."
                     icon={<Coins className="h-8 w-8" />}
                   />
@@ -1859,27 +1908,27 @@ export default function Custos() {
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-red-900">
-                          {faltantes.filter((f) => f.semLancamento).length} pessoa(s) do quadro de {compLabelLongo(compAtiva)} sem nenhum lançamento
+                          {faltantes.filter((f) => f.semLancamento).length} pessoa(s) do quadro de {compLabelLongo(compAtiva)} sem baixa confirmada
                         </p>
                         <p className="mt-0.5 text-xs text-red-800">
-                          Estavam na casa neste mês pelo cadastro (admissão e desligamento) e não têm um único pagamento gravado. Ou o título está no ERP com outro nome e ficou em “não encontrados”, ou a pessoa não foi paga por aqui, ou a data do cadastro está errada.
+                          Estas fichas estão no quadro do mês pelo cadastro. Confira títulos pendentes, datas e vínculos no Mubi antes de concluir que faltou pagamento.
                         </p>
                         <p className="mt-1.5 flex flex-wrap gap-1">
                           {faltantes.filter((f) => f.semLancamento).map((f) => (
                             <button
                               key={f.colaborador.id}
                               type="button"
-                              onClick={() => drill.abrir("Sem lançamento nesta competência", [f.colaborador], compLabelLongo(compAtiva))}
+                              onClick={() => drill.abrir("Sem baixa confirmada nesta competência", [f.colaborador], compLabelLongo(compAtiva))}
                               className="rounded-full border border-red-300 bg-white/70 px-2 py-0.5 text-[11px] text-red-900 hover:brightness-95"
                               title={f.semDataAdmissao ? "Sem data de admissão no cadastro — a presença é presumida" : "Ver a ficha"}
                             >
-                              {f.colaborador.nome}{f.semDataAdmissao ? " · sem data de admissão" : ""}
+                              {f.colaborador.nome} · ID {idDaPessoa(f.colaborador) ?? "a conferir"}{f.semDataAdmissao ? " · sem data de admissão" : ""}
                             </button>
                           ))}
                         </p>
                         {recebeuForaDoQuadro.length > 0 && (
                           <p className="mt-2 text-[11px] text-red-800/80">
-                            Recebeu neste mês sem estar no quadro dele (acerto de quem saiu, ou cadastro sem a data certa): {recebeuForaDoQuadro.map((c) => c.nome).join(", ")}.
+                            Recebeu neste mês sem estar no quadro dele (acerto de quem saiu, ou cadastro sem a data certa): {recebeuForaDoQuadro.map((c) => c.nome + " · ID " + (idDaPessoa(c) ?? "a conferir")).join(", ")}.
                           </p>
                         )}
                       </div>
@@ -2098,7 +2147,7 @@ export default function Custos() {
               </CardBody>
             </Card>
           </section>
-                <CustoGlobalFuncionarios comp={compAtiva} competencias={competencias} onComp={setComp} irParaSync={() => irParaSinal("plano")} />
+                <CustoGlobalFuncionarios pagamentos={pagamentosDaEquipe} comp={compAtiva} competencias={competencias} onComp={setComp} irParaSync={() => irParaSinal("plano")} />
               </div>
             ),
           },
@@ -2236,8 +2285,8 @@ export default function Custos() {
 
                 {pagsDoColab.length === 0 ? (
                   <EmptyState
-                    title="Sem pagamentos nesta competência"
-                    description="Nenhum pagamento confirmado para esta pessoa no mês selecionado."
+                    title="Sem baixa confirmada nesta competência"
+                    description="Confira os títulos no Mubi antes de concluir que esta pessoa não recebeu."
                     icon={<Coins className="h-8 w-8" />}
                     acao={podeGerir(sessao) && (
                       <button type="button" className="btn-outline" onClick={() => {
@@ -2439,7 +2488,7 @@ export default function Custos() {
                       {colabSel ? <Link to={`/colaboradores/${colabSel.id}`} className="font-medium underline decoration-white/40 underline-offset-2 hover:decoration-white">{colabSel.nome}</Link> : "—"} · {comEncargos ? "custo estimado (com reservas)" : "custo pago"}
                     </p>
                   </div>
-                  <p className="text-2xl font-semibold tracking-tight">{formatBRL(custoTotalColab)}</p>
+                  <p className="text-2xl font-semibold tracking-tight">{pagsDoColab.length === 0 && compAtiva >= "2026-08" && cobertura.parcial ? "Sem baixa confirmada" : formatBRL(custoTotalColab)}</p>
                 </div>
               </CardBody>
             </Card>
@@ -2448,7 +2497,7 @@ export default function Custos() {
               Leonardo, 07/09/2026): primeiro a pessoa aberta, depois quanto ela
               pesa no mês inteiro e quanto separar para a conta dos acertos. */}
           <TotalEquipe
-            resumo={totalEquipe}
+            resumo={ocultarMedia ? { ...totalEquipe, pctSobreMedia: null } : totalEquipe}
             pessoaNome={colabSel?.nome}
             pessoaPeso={pesoDoColab}
             comEncargos={comEncargos}
@@ -3246,13 +3295,13 @@ export default function Custos() {
                                 <option value="">Vincular a…</option>
                                 <optgroup label={`Quadro de ${compLabel(compAtiva)}`}>
                                   {opcoesVinculo.quadro.map((c) => (
-                                    <option key={c.id} value={c.id}>{c.nome}</option>
+                                    <option key={c.id} value={c.id}>{c.nome} · ID {idDaPessoa(c) ?? "a conferir"}</option>
                                   ))}
                                 </optgroup>
                                 {opcoesVinculo.inativos.length > 0 && (
                                   <optgroup label="Inativos (ex-colaboradores)">
                                     {opcoesVinculo.inativos.map((c) => (
-                                      <option key={c.id} value={c.id}>{c.nome}</option>
+                                      <option key={c.id} value={c.id}>{c.nome} · ID {idDaPessoa(c) ?? "a conferir"}</option>
                                     ))}
                                   </optgroup>
                                 )}
@@ -3315,13 +3364,13 @@ export default function Custos() {
                                           <option value="">Escolher…</option>
                                           <optgroup label={`Quadro de ${compLabel(compAtiva)}`}>
                                             {opcoesVinculo.quadro.map((c) => (
-                                              <option key={c.id} value={c.id}>{c.nome}</option>
+                                              <option key={c.id} value={c.id}>{c.nome} · ID {idDaPessoa(c) ?? "a conferir"}</option>
                                             ))}
                                           </optgroup>
                                           {opcoesVinculo.inativos.length > 0 && (
                                             <optgroup label="Inativos (ex-colaboradores)">
                                               {opcoesVinculo.inativos.map((c) => (
-                                                <option key={c.id} value={c.id}>{c.nome}</option>
+                                                <option key={c.id} value={c.id}>{c.nome} · ID {idDaPessoa(c) ?? "a conferir"}</option>
                                               ))}
                                             </optgroup>
                                           )}
@@ -3635,6 +3684,7 @@ export default function Custos() {
 // não escolhe mais a competência sozinho — mostra a que está aberta, e diz
 // quando ela não tem plano do contador em vez de pular calado para outro mês.
 function CustoGlobalFuncionarios({
+  pagamentos,
   comp,
   competencias,
   onComp,
@@ -3644,9 +3694,9 @@ function CustoGlobalFuncionarios({
   competencias: string[];
   onComp: (c: string) => void;
   irParaSync: () => void;
+  pagamentos: Pagamento[];
 }) {
   const { items: plano } = useColecao("planoContas");
-  const { items: pagamentos } = useColecao("pagamentos");
   // Conta em foco pelos cards: filtra a tabela de contas de pessoal (null = todas).
   const [focoBruto, setContaFoco] = useState<string | null>(null);
   const compAtiva = comp;
@@ -3657,7 +3707,7 @@ function CustoGlobalFuncionarios({
 
   // Folha real por pessoa (soma dos pagamentos do mês) — para comparar lado a lado.
   const folhaReal = useMemo(
-    () => pagamentos.filter((p: Pagamento) => p.competencia === compAtiva).reduce((s, p) => s + (p.valor || 0), 0),
+    () => pagamentos.filter((p: Pagamento) => p.competencia === compAtiva && recebidoNaFolha(p)).reduce((s, p) => s + (p.valor || 0), 0),
     [pagamentos, compAtiva],
   );
 

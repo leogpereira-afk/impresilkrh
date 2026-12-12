@@ -168,6 +168,40 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     expect(await um("select has_function_privilege('authenticated','rh_folha.codigos_comprovados(date)','execute') x")).toBe(false);
     // O algoritmo usa provas da própria rodada, mesmo sem pendência na base.
     await migration("20261212024500_rh_folha_mubi_base_diaria");
+    await migration("20261212032200_rh_folha_mubi_cobertura");
+    expect(await um("select has_function_privilege('authenticated','rh_folha.provas_do_mes(text,jsonb)','execute') x")).toBe(false);
+    await db.exec("update rh_folha.fila set estado='concluida',chamada=null,provas='[]'");
+    await migration("20261212032300_rh_folha_mubi_revisao");
+    await entregar(await autorizar(), []);
+    const par = (id: string, dia: string, valor: number) => ({
+      ...fonte(id, dia, valor), pagamento: { ...fonte(id, dia, valor).pagamento, competencia: "2026-09", casadoPor: "id" },
+    });
+    const p1 = par("prim", "2026-09-22", 66);
+    const p2 = par("seg", "2026-10-03", 67);
+    for (const linha of [p1,p2]) await db.query("insert into registros(colecao,id,registro) values('pagamentos',$1,$2::jsonb)",
+      [linha.pagamento.id, JSON.stringify(linha.pagamento)]);
+    const set = async (lote: unknown[]) => {
+      await db.exec("update rh_folha.fila set estado='aguardando',tentativas=0,chamada=null,referencia=null,provas='[]' where competencia='2026-09'");
+      const token = await autorizar();
+      await db.exec("set role service_role");
+      expect(await entregar(token, lote)).toBe(true);
+      await db.exec("reset role");
+    };
+    await set([p1,{ ...p2, porCodigo: true }]);
+    expect(await mapa()).toEqual({});
+    await set([p1,{ ...p2, pagamento: { ...p2.pagamento, casadoPor: "vinculo" } }]);
+    expect(await mapa()).toEqual({});
+    await set([p1,p2]);
+    expect(await mapa()).toMatchObject({ [codigo]: { ficha: "ficticia", rotulo } });
+    await db.exec("update registros set registro=registro||'{\"casadoPor\":\"titulo\"}'::jsonb where id='mubi-seg'");
+    const manualTitulo = { ...p2, pagamento: { ...p2.pagamento, casadoPor: "titulo" } };
+    await set([p1,manualTitulo]);
+    expect(await mapa()).toEqual({});
+    await db.exec("update config_global set config='{\"vinculosMubiTitulo\":{\"seg\":\"ficticia\"}}'");
+    await set([p1,manualTitulo]);
+    expect(await mapa()).toMatchObject({ [codigo]: { ficha: "ficticia", rotulo } });
+    await db.exec("update config_global set config='{}'");
+    expect(await mapa()).toEqual({});
     await db.exec(`update rh_folha.fila set estado='concluida',rodada='2026-08-01',
       chamada=null,execucao=null,resumo='{"abertos":0,"vincular":0}';
       select rh_folha.iniciar()`);
