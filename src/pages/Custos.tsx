@@ -55,6 +55,7 @@ import { useColecao, useConfig, salvarConfig } from "@/lib/store";
 import { useDominio, noQuadro } from "@/lib/dominio";
 import { ehSocio } from "@/lib/societario";
 import { faltasDoMes, pagosForaDoQuadro, quadroDoMes, quantosNoQuadro } from "@/lib/quadroNoMes";
+import { emAndamento, situacaoDiaria, useFolhaDiaria } from "@/lib/folhaDiaria";
 import { useSessao } from "@/lib/session";
 import { calcularEncargos, separarRecebido, PREFIXO_FUNCIONARIOS } from "@/lib/encargos";
 import { podeGerir, ehMaster } from "@/lib/rbac";
@@ -341,6 +342,8 @@ export default function Custos() {
   const recuperacoesColecao = useColecao("recuperacoesFolha");
   // Busca no ERP Mubisys
   const [compMubi, setCompMubi] = useState<string>(() => config.ultimaBuscaMubi?.competencia || ultimaComp || hojeIso);
+  const diaria = useFolhaDiaria(podeGerir(sessao));
+  const situacao = diaria && situacaoDiaria(diaria);
   const [buscandoMubi, setBuscandoMubi] = useState(false);
   const [paginaFolhaEmBusca, setPaginaFolhaEmBusca] = useState<number | null>(null);
   const [erroMubi, setErroMubi] = useState("");
@@ -673,11 +676,15 @@ export default function Custos() {
     }
   };
 
-  // Ao abrir a tela, consulta a competência exibida. Uma tentativa por
+  // Para competências fora da rotina diária, mantém uma tentativa por
   // abertura, respeitando o intervalo de 6 horas para a mesma competência.
   const jaBuscouRef = useRef(false);
   useEffect(() => {
-    if (jaBuscouRef.current || !compAtiva || !podeGerir(sessao)) return;
+    if (jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
+    if (diaria.some(m => m.competencia === compAtiva && m.estado !== "falha")) {
+      jaBuscouRef.current = true;
+      return;
+    }
     const ultima = config.ultimaBuscaMubi;
     const recente = ultima?.competencia === compAtiva && ultima.em
       && Date.now() - new Date(ultima.em).getTime() < 6 * 60 * 60 * 1000;
@@ -690,7 +697,7 @@ export default function Custos() {
     setCompMubi(compAtiva);
     void buscarDoMubi(compAtiva, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compAtiva, sessao]);
+  }, [compAtiva, sessao, diaria]);
 
   // PLANO DE CONTAS SOZINHO (pedido do Léo, 07/09/2026: "se resolve na
   // sincronização automática"). Ao abrir um mês que tem folha e não tem plano
@@ -1485,6 +1492,30 @@ export default function Custos() {
             )}
           </div>
           {competencias.length > 0 && <LegendaMeses />}
+          {diaria && situacao && (
+            <details className={"rounded-xl border px-3 py-2 text-xs " + (situacao.alerta
+              ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-white text-brand-ink")}>
+              <summary className="cursor-pointer">
+                <strong>Folha do Mubisys · todos os dias às 5h de Brasília</strong>
+                {" · "}{situacao.estado}{situacao.quando && " · última conclusão em " + situacao.quando}
+                {diaria.length > 0 && <> · {situacao.gravados} gravações · {situacao.revisar} para conferir</>}
+              </summary>
+              <p className="mt-2">Só entram baixas com vínculo seguro. Títulos em aberto ficam fora do custo pago.</p>
+              {diaria.map(m => (
+                <div key={m.competencia} className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2">
+                  <span><strong>{compLabel(m.competencia)}</strong>{" · "}
+                    {m.estado === "falha" ? "Consulta interrompida. Dados anteriores preservados."
+                      : emAndamento(m) ? "Aguardando conclusão"
+                      : <>{m.resumo.gravados} gravados · {m.resumo.iguais} já registrados · {m.resumo.abertos} em aberto · {m.resumo.revisar} para conferir</>}
+                  </span>
+                  <button type="button" className="btn-outline" disabled={buscandoMubi || emAndamento(m)}
+                    onClick={() => { setAba("sync"); setCompMubi(m.competencia); void buscarHistorico([m.competencia]); }}>
+                    Conferir {compLabel(m.competencia)}
+                  </button>
+                </div>
+              ))}
+            </details>
+          )}
         </div>
       )}
 
@@ -2631,13 +2662,13 @@ export default function Custos() {
           <CardBody className="space-y-3">
             <div>
               <p className="text-xs text-slate-500">
-                Busca direto no ERP e mostra a prévia antes de gravar. As competências trazidas são atualizadas; as demais permanecem.
+                Use a busca manual para conferir os títulos do mês. A prévia só altera a folha depois da sua confirmação.
               </p>
               {/* Último mês buscado: some a dúvida de "isso já está atualizado?" */}
               <p className="mt-1 text-[11px] text-slate-400">
                 {config.ultimaBuscaMubi
-                  ? `Última busca: ${compLabel(config.ultimaBuscaMubi.competencia)} · ${(Number.isFinite(Date.parse(config.ultimaBuscaMubi.em)) ? new Date(config.ultimaBuscaMubi.em).toLocaleString("pt-BR") : "data da consulta não informada")} · ${config.ultimaBuscaMubi.quantidade} lançamento(s) vinculado(s) ao cadastro`
-                  : "Nenhuma busca no Mubisys ainda."}
+                  ? `Última busca pela tela · ${compLabel(config.ultimaBuscaMubi.competencia)} · ${(Number.isFinite(Date.parse(config.ultimaBuscaMubi.em)) ? new Date(config.ultimaBuscaMubi.em).toLocaleString("pt-BR") : "data da consulta não informada")} · ${config.ultimaBuscaMubi.quantidade} lançamento(s) vinculado(s) ao cadastro`
+                  : "Nenhuma consulta manual nesta tela."}
               </p>
             </div>
             <div className="flex flex-wrap items-end gap-x-3 gap-y-3">

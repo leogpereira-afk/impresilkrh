@@ -1,0 +1,102 @@
+// @vitest-environment node
+// Banco efêmero, pessoas e títulos fictícios. O transporte nunca faz HTTP.
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+it("processa uma página por autorização, fecha o mês inteiro e protege a revisão humana", async () => {
+  const db = new PGlite();
+  const migration = (s: string) => db.exec(readFileSync("supabase/migrations/" + s + ".sql", "utf8"));
+  const um = async <T = string>(sql: string, args: unknown[] = []) =>
+    (await db.query<{ x: T }>(sql, args)).rows[0]?.x;
+  const autorizar = async () => {
+    await db.exec("select rh_folha.disparar()");
+    const token = await um("select chave x from envios order by n desc limit 1");
+    const chamar = () => um("select public.rh_folha_reservar($1)->>'execucao' x", [token]);
+    const execucao = await chamar();
+    expect(execucao).toBeTruthy();
+    expect(await chamar()).toBeNull();
+    return execucao;
+  };
+  const entregar = (id: string, lote: unknown[], mais = false, assinatura = "pagina") =>
+    um<boolean>("select public.rh_folha_entregar($1,$2::jsonb,$3,$4) x", [id, JSON.stringify(lote), mais, assinatura]);
+  const pagamento = (id: string, valor: number) => ({
+    idMubi: id, motivo: "seguro", pagamento: { idMubi: id, id: "mubi-" + id, competencia: "2026-09",
+      colaboradorId: "ficticia", casadoPor: "id", tipo: "Salário", valor,
+      dataPagamento: "2026-10-05", pagoEm: "2026-10-02", statusErp: "PAGO" },
+  });
+  const contar = (colecao: string) => um<number>("select count(*)::int x from registros where colecao=$1", [colecao]);
+  try {
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      create table registros(colecao text,id text,registro jsonb not null,atualizado_em timestamptz default now(),apagado boolean not null default false, primary key(colecao,id));
+      create table meta(chave text primary key,valor jsonb not null,atualizado_em timestamptz default now());
+      create table config_global(id boolean primary key default true,config jsonb,atualizado_em timestamptz default now());
+      create table perfis(user_id text,perfil text,ativo boolean);
+      create schema auth; create function auth.uid() returns text language sql as $$ select 'teste'::text $$;
+      grant all on registros,meta,config_global to service_role;
+      create schema net; create table envios(n serial primary key,chave text);
+      create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds int)
+        returns bigint language sql as $$ insert into public.envios(chave) values(headers->>'x-rh-folha') returning n::bigint $$;
+      create schema cron; create table agenda(nome text,hora text);
+      create function cron.schedule(text,text,text) returns void language sql as $$ insert into public.agenda values ($1,$2) $$;`);
+    await migration("202609060001_integridade_rh");
+    await migration("202609070001_reviver_lapide");
+    await migration("20261212020000_rh_folha_mubi");
+    await db.exec(`insert into registros(colecao,id,registro) values('colaboradores','ficticia','{"id":"ficticia"}');
+      insert into config_global(config) values('{}');
+      insert into rh_folha.fila(competencia,rodada) values('2026-09','2026-10-10');
+      insert into perfis values ('teste','ADMIN_RH',false);`);
+    expect(await um<boolean>("select has_function_privilege('authenticated','public.rh_folha_reservar(text)','EXECUTE') x")).toBe(false);
+    expect(await um<boolean>("select has_schema_privilege('anon','rh_folha','USAGE') x")).toBe(false);
+    expect(await um("select rh_folha_situacao() x")).toEqual([]);
+    await db.exec("update perfis set ativo=true");
+    expect(await um("select rh_folha_situacao() x")).toHaveLength(1);
+    const primeiro = await autorizar();
+    const a = pagamento("a", 14);
+    const b = pagamento("b", 22);
+    const pendente = pagamento("p", 31);
+    const removido = pagamento("d", 44);
+    const travado = pagamento("t", 49);
+    const manual = pagamento("m", 55);
+    for (const r of [{ ...pendente.pagamento, statusErp: "PENDENTE", pagoEm: null },
+      { ...travado.pagamento, tipoTravado: true }, removido.pagamento,
+      { ...manual.pagamento, manual: true, id: "feito-a-mao", idMubi: null }])
+      await db.query("insert into registros(colecao,id,registro,apagado) values('pagamentos',$1,$2::jsonb,$3)",
+        [r.id, JSON.stringify(r), r.id === "mubi-d"]);
+    await db.exec("set role service_role");
+    expect(await entregar(primeiro, [a, b], true)).toBe(true);
+    expect(await entregar(primeiro, [a])).toBe(false);
+    expect(await contar("pagamentos")).toBe(4);
+    await db.exec("reset role");
+    const segundo = await autorizar();
+    await expect(entregar(segundo, [b])).rejects.toThrow(/repetida/);
+    await db.exec("set role service_role");
+    expect(await entregar(segundo, [b, manual, pendente, removido, travado, { motivo: "aberto", idMubi: "o" },
+      { motivo: "revisar", idMubi: "r" }], false, "outra")).toBe(true);
+    await db.exec("reset role");
+    expect(await contar("pagamentos")).toBe(5);
+    expect(await contar("recuperacoesFolha")).toBe(1);
+    expect(await um("select jsonb_array_length(registro->'tocados') x from registros where colecao='recuperacoesFolha'")).toBe(2);
+    expect(await um("select resumo x from rh_folha.fila")).toMatchObject({ gravados: 2, revisar: 6, abertos: 1, duplicados: 3, divergencias: 2 });
+    expect(await um("select lote x from rh_folha.fila")).toEqual([]);
+    expect(await um("select apagado x from registros where id='mubi-d'")).toBe(true);
+    expect(await um("select registro->>'statusErp' x from registros where id='mubi-p'")).toBe("PAGO");
+    const repetir = () => db.exec("update rh_folha.fila set estado='aguardando',pagina=1,paginas='{}',referencia=null,tentativas=0");
+    await repetir();
+    await entregar(await autorizar(), [a, pendente]);
+    expect(await um("select resumo x from rh_folha.fila")).toMatchObject({ gravados: 0, iguais: 2 });
+    expect(await contar("recuperacoesFolha")).toBe(1);
+    await repetir();
+    const atrasada = await autorizar();
+    await db.exec("update rh_folha.fila set expira=now()-interval '1 minute'");
+    const substituta = await autorizar();
+    expect(await entregar(atrasada, [b])).toBe(false);
+    await db.exec(`update config_global set config='{"titulosForaRh":["b"]}'`);
+    expect(await entregar(substituta, [b])).toBe(false);
+    expect(await contar("pagamentos")).toBe(5);
+    for (let i = 0; i < 3; i++) await db.query("select rh_folha_falhou($1,'erp')", [await autorizar()]);
+    expect(await um("select estado x from rh_folha.fila")).toBe("falha");
+    await migration("20261212020100_rh_folha_mubi_agenda");
+    expect(await um("select hora x from agenda where nome='rh-folha-mubi-diaria'")).toBe("0 8 * * *");
+  } finally { await db.close(); }
+}, 30000);

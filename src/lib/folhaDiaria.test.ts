@@ -1,0 +1,50 @@
+// Exemplos inteiramente fictícios.
+import { describe, expect, it } from "vitest";
+import { avaliarTitulo, validarPagina, type TituloDiario } from "../../supabase/functions/_shared/folhaDiaria";
+import { tipoDoPlanoErp } from "./tipoDoPlano";
+import { tipoDoPlanoErp as tipoDoServidor } from "../../supabase/functions/_shared/folhaTipos";
+
+const pessoas = [
+  { id: "uma", nome: "Pessoa Alfa", ids: ["7".repeat(6)], cpf: "12345" + "678901", impedida: false },
+  { id: "outra", nome: "Pessoa Beta", ids: ["8".repeat(6)], cpf: "", impedida: false },
+];
+const titulo = {
+  idMubi: "teste", nome: "Pessoa Alfa", cpfCnpj: pessoas[0].cpf, descricao: "Salário",
+  planoContas: "2.1.1-Salário", contaFolha: true, tipo: "Salário", valorTitulo: 24.95, valorBaixado: 24.95,
+  dataVencimento: "2026-10-15", dataPagamento: "2026-10-01", status: "PAGO",
+};
+const janela = { competencia: "2026-09", inicio: "2026-09-16", fim: "2026-10-15", hoje: "2026-10-10" };
+const ler = (mudancas: Partial<TituloDiario>, cfg = {}) => avaliarTitulo({ ...titulo, ...mudancas }, pessoas, cfg, janela);
+describe("lançamento diário da folha", () => {
+  it("separa competência de vencimento e data da baixa", () => {
+    expect(ler({})).toMatchObject({ motivo: "seguro", pagamento: {
+      id: "mubi-teste", colaboradorId: "uma", competencia: "2026-09", pagoEm: "2026-10-01", dataPagamento: "2026-10-15",
+    } });
+    expect(ler({ cpfCnpj: null, descricao: "ID " + pessoas[0].ids[0] }).motivo).toBe("seguro");
+    expect(ler({ cpfCnpj: null }, { vinculosMubiTitulo: { teste: "uma" } }).motivo).toBe("seguro");
+    expect(ler({}, { titulosForaRh: ["teste"] }).motivo).toBe("excluido");
+    expect(ler({ status: "PENDENTE", valorBaixado: 0, dataPagamento: null }).motivo).toBe("aberto");
+  });
+  it("não associa por nome, documento conflitante, nome genérico ou conta sigilosa", () => {
+    expect(ler({ cpfCnpj: null }).motivo).toBe("revisar");
+    expect(ler({ nome: "Colaboradores", cpfCnpj: null }, { vinculosMubi: { COLABORADORES: "uma" } }).motivo).toBe("revisar");
+    expect(ler({}, { vinculosMubiTitulo: { teste: "outra" } }).motivo).toBe("revisar");
+    expect(ler({ descricao: "ID " + pessoas[1].ids[0] }).motivo).toBe("revisar");
+    expect(avaliarTitulo(titulo, [...pessoas, pessoas[0]], {}, janela).motivo).toBe("revisar");
+    expect(avaliarTitulo(titulo, [{ ...pessoas[0], impedida: true }], {}, janela).motivo).toBe("revisar");
+  });
+  it("retém estorno, dúvida, parcial, falta de baixa e datas inválidas", () => {
+    for (const status of ["", "PARCIAL", "NÃO PAGO", "CANCELADO", "ESTORNADO", "PAGO PARCIAL"]) expect(ler({ status }).motivo).toBe("revisar");
+    for (const caso of [{ dataPagamento: null }, { dataPagamento: "2026-10-11" }, { dataVencimento: "2026-10-16" },
+      { dataVencimento: "2026-09-31" }, { valorBaixado: 0 }, { valorBaixado: 14 }, { idMubi: "" },
+      { tipo: "Outros" }, { contaFolha: false }]) expect(ler(caso).motivo).toBe("revisar");
+  });
+  it("protege a paginação e a classificação da tela", () => {
+    expect(() => validarPagina([], 1, 1, 2, true)).toThrow();
+    expect(() => validarPagina([{}], 2, 1, 2, false)).toThrow();
+    expect(() => validarPagina([{}], 40, 40, 41, true)).toThrow();
+    expect(() => validarPagina([], 3, null, 3, false)).not.toThrow();
+    for (const nome of ["2.1.11.3-Diária", "2.1.1-Salário", "2.1.11.1-Comissão", "2.1.2", "2.1.20-Plano de saúde"])
+      expect(tipoDoServidor(nome)).toBe(tipoDoPlanoErp(nome));
+  });
+});

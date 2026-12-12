@@ -90,3 +90,7 @@ O dono autorizou corrigir o aviso de gravação local, testar a exclusão em doi
 ## D-021 · 25/10/2026 · Exclusão sem espera do ciclo periódico
 
 O dono pediu: “quero que a ficha excluída suma na hora no outro acesso, sem esperar esses 21 segundos, testa na cópia isolada com dois navegadores mantendo os dados reais e pode subir e conferir no site”. Complementa D-019 e D-020: aviso por evento e validação do recebimento entre navegadores independentes. Dados reais preservados; ensaio no site somente com ficha fictícia descartável. Fonte: pedido direto nesta conversa; registrado por codex; plano docs/planos/2026-10-25-exclusao-imediata.md.
+
+## D-022 · 11/12/2026 · Importação diária da folha por API
+
+O dono pediu “tem que ser todo dia” e confirmou “Sim, publicar e ativar a gravação diária” no chat do RH. Exceção à D-005 restrita à rotina no servidor. Às 5h de Brasília, consultar o Contas a Pagar do Mubisys em leitura, recuperar desde setembro de 2026 e registrar no RH apenas títulos baixados com vínculo seguro. A rotina guarda o antes e o depois para desfazer. Duplicidades e divergências ficam para conferência. A D-005 continua valendo para as demais correções, inclusive as manuais de folha. Implementação em rh-folha-mubi, nas migrações rh_folha_mubi e no Financeiro do RH. Registrado por Codex.
