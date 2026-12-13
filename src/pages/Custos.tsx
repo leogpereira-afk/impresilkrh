@@ -1,5 +1,6 @@
 import { PainelIndividual } from "@/components/custos/PainelIndividual";
 import { useAbaNaUrl } from "@/lib/useAbaNaUrl";
+import { CaixaEmpresa } from "@/components/custos/CaixaEmpresa";
 import { AdicionaisAno } from "@/components/custos/AdicionaisAno";
 import { ConferenciaAno } from "@/components/custos/conferencia-ano";
 import { competenciasDoAno } from "@/lib/conferenciaSincronizacao";
@@ -191,7 +192,7 @@ export default function Custos() {
   // por ele) ficava fora do seletor com a folha já lançada dentro.
   const competencias = useMemo(() => competenciasComDados(planoContas, pagamentos).filter(mesValido), [planoContas, pagamentos]);
   const ultimaComp = competencias[competencias.length - 1] ?? "";
-  // Abre no mês MAIS RECENTE com dado (pedido do Léo, 07/09/2026). Antes abria
+  // Abre no mês MAIS RECENTE com dado (pedido do responsável, 07/09/2026). Antes abria
   // no último mês fechado pelo contador, com medo de mostrar rateio e Custo
   // Global zerados no mês corrente — mas agora a faixa de chips diz o estado de
   // cada mês, o rateio sem plano diz "indisponível" em vez de zero, e o plano
@@ -216,10 +217,7 @@ export default function Custos() {
   const motivos = motivosDaConsulta(rodadaDoMes);
   const hojeBrasil = hojeFolha;
 
-  // O QUADRO DO MÊS ABERTO, não o de hoje (pedido do Léo, 07/09/2026): quem
-  // entrou depois só aparece do mês dele em diante, quem saiu some do mês
-  // seguinte. No Custo Global nada disso muda — lá o dinheiro dele fez parte
-  // daquela conta e continua somando.
+  // O quadro reflete quem integrava a equipe no mês, sem remover quem foi pago no período.
   const ativosOrdenados = useMemo(() => quadroDoMes(d.colaboradores, compAtiva, pagamentos as Pagamento[]), [d.colaboradores, compAtiva, pagamentos]);
   // Fora do quadro mas COM lançamento: inativo, desligado, afastado ou direção
   // que tem folha histórica. Antes eles eram invisíveis na seção individual —
@@ -312,7 +310,7 @@ export default function Custos() {
     const i = idxComp + delta;
     if (i >= 0 && i < competencias.length) setComp(competencias[i]);
   };
-  // O divisor é o quadro DAQUELE mês, não o de hoje (pedido do Léo, 07/09/2026).
+  // O divisor é o quadro DAQUELE mês, não o de hoje (pedido do responsável, 07/09/2026).
   const nColab = useMemo(() => quantosNoQuadro(d.colaboradores, compAtiva, pagamentos as Pagamento[]), [d.colaboradores, compAtiva, pagamentos]);
   const mapaClasse = useMemo(() => classeMap(classificacaoCustos), [classificacaoCustos]);
   /* A CONTA QUE O DONO APONTOU AO SÓCIO É CONFIDENCIAL AQUI TAMBÉM (14/09/2026).
@@ -339,7 +337,7 @@ export default function Custos() {
   // Fica no último mês COM plano (não no último com folha): o seletor de meses
   // cresceu e o envio de planilha sobrescreve a competência escolhida — mudar
   // esse padrão calado seria trocar o mês em que o plano do contador cai.
-  // Abre no mês ATUAL (pedido do Léo, 07/09/2026), não no último com dado.
+  // Abre no mês ATUAL (pedido do responsável, 07/09/2026), não no último com dado.
   const [compUpload, setCompUpload] = useState<string>(hojeIso);
   const [anoPlano, setAnoPlano] = useState<string>(hojeIso.slice(0, 4));
   // Importação avulsa de comissões, casando por NOME (caso à parte)
@@ -359,10 +357,10 @@ export default function Custos() {
   // tudo. E cada aviso grave pede "conferi" antes de o botão liberar.
   const [ausentesMarcados, setAusentesMarcados] = useState<Set<string>>(new Set());
   /* Alterações que a pessoa DESMARCOU na prévia. Vazio = aplica tudo, que é o
-     caso comum; o pedido do Léo era poder tirar as duvidosas sem cancelar a
+     caso comum; o pedido do responsável era poder tirar as duvidosas sem cancelar a
      importação inteira. */
   const [excluidos, setExcluidos] = useState<Set<string>>(new Set());
-  /* TUDO NASCE DESMARCADO — ordem do Léo em 08/09/2026: "tudo desmarcável, só
+  /* TUDO NASCE DESMARCADO — ordem do responsável em 08/09/2026: "tudo desmarcável, só
      marcar o que é certo".
      Antes vinha tudo marcado (opt-out), com a premissa de que a folha do mês é
      ~140 linhas certas e meia dúzia duvidosas. Serve para quem confia na
@@ -538,7 +536,7 @@ export default function Custos() {
     }
   };
 
-  // O ANO INTEIRO (pedido do Léo, 07/09/2026): mês a mês, do primeiro ao
+  // O ANO INTEIRO (pedido do responsável, 07/09/2026): mês a mês, do primeiro ao
   // corrente, cada um pelo mesmo caminho seguro. Mês do contador é pulado e
   // dito no fim. Sequencial de propósito — o ERP não aguenta doze de uma vez.
   const puxarAnoDoErp = async (ano: string) => {
@@ -770,7 +768,7 @@ export default function Custos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compAtiva, sessao, diaria, aba, leitura.estado]);
 
-  // PLANO DE CONTAS SOZINHO (pedido do Léo, 07/09/2026: "se resolve na
+  // PLANO DE CONTAS SOZINHO (pedido do responsável, 07/09/2026: "se resolve na
   // sincronização automática"). Ao abrir um mês que tem folha e não tem plano
   // nenhum — e que não é mês fechado pelo contador — o coletivo vem do ERP e
   // entra sem clique. É seguro porque o caminho já é o de mesclar: só entra o
@@ -884,12 +882,7 @@ export default function Custos() {
     const id = `ls_${l.socioId}_${l.competencia}_${criadoEm.replace(/\D/g, "")}`;
     lista.push({ ...l, id, criadoEm });
     salvarCfg({ lancamentosSocio: lista });
-    /* O HISTÓRICO É A TERCEIRA PORTA DO MESMO DINHEIRO (14/09/2026).
-       Esta linha gravava `Societárias · R$ 60.745,30` na coleção `alteracoes`,
-       que é nível RH: qualquer ADMIN_RH lia o valor pela tela de histórico,
-       enquanto a config e a porta de dados já o escondiam. O rastro continua
-       inteiro (quem, quando, que lançamento, que mês) — o que sai é o número,
-       que mora em um lugar só. */
+    // O histórico preserva a autoria e o período. O valor fica no cadastro de acesso restrito.
     registrarAcaoManual(`Lançou à mão "${l.rotulo}" em ${compLabelLongo(l.competencia)}`, "Societárias · valor no card do sócio");
   };
 
@@ -914,11 +907,7 @@ export default function Custos() {
     // Título que o ERP tem mas cuja conta ficou fora da lista de folha: existe,
     // e remover destrói registro de dinheiro real.
     const foraDaFolha = new Set((folhaPrev.mubi?.idsForaDaFolha ?? []).map(String));
-    /* Os títulos que o ERP tem e ainda NÃO foram pagos. Sem este Set, o
-       lançamento já gravado cairia no balde "não voltou desta busca", que é o
-       único com "marcar todos para remover" — 29 lançamentos e R$ 20.956,52,
-       cinco deles salário, apresentados como sumiço com o botão de apagar ao
-       lado. Ele não sumiu: está no ERP, esperando baixa. */
+    // Um título em aberto no ERP não pode ser oferecido para remoção por ausência.
     const emAberto = new Set<string>((folhaPrev?.mubi?.naoPagas ?? []).map((l) => String(l.idMubi)).filter(Boolean));
     return resumoDaPrevia({
       diff: folhaPrev.diff,
@@ -935,10 +924,7 @@ export default function Custos() {
     });
   }, [folhaPrev, pagamentos, ausentesMarcados, excluidos, d.colabById]);
 
-  /* Todo item que APARECE na prévia entra desmarcado — inclusive os que só
-     surgem depois, quando um vínculo novo faz mais títulos casarem. O que o
-     Léo já marcou continua marcado: recomputar a prévia não pode desfazer a
-     conferência que ele acabou de fazer. */
+  // Itens novos começam desmarcados. Preservar as escolhas feitas na prévia ao recalcular.
   useEffect(() => {
     if (!folhaPrev) { jaApresentados.current = new Set(); setExcluidos(new Set()); return; }
     const todos = [
@@ -957,12 +943,7 @@ export default function Custos() {
   );
   const planoDesfazer = useMemo(() => (ultimoRetrato ? planoDeDesfazer(ultimoRetrato, pagamentos as Pagamento[]) : null), [ultimoRetrato, pagamentos]);
 
-  /* O QUE AS IMPORTAÇÕES REMOVERAM E AINDA FALTA — de TODOS os retratos, não só
-     do último. Em 08/09/2026 duas aplicações removeram 19 lançamentos vindos de
-     planilha (R$ 11.824,55): o adiantamento de junho do Pedro Henrique, o
-     incentivo de viagens do Lucas, as faxinas antigas da Marcella e da Barbara.
-     Desfazer a aplicação inteira devolveria esses, mas desfaria junto 184
-     alterações legítimas — então a devolução tem botão próprio. */
+  // Restaurar apenas os registros removidos, preservando as demais mudanças válidas das importações.
   const removidosParaVoltar = useMemo(() => {
     const vivos = new Set((pagamentos as Pagamento[]).map((p) => p.id));
     const porId = new Map<string, Pagamento>();
@@ -1497,10 +1478,7 @@ export default function Custos() {
     }
     if (!valor || valor <= 0) return toast("Informe um valor maior que zero.", "erro");
 
-    /* A descrição guarda a CONTA, não só o resultado. Daqui a seis meses, "R$
-       80,00 de hora extra" não se explica sozinho; "3h00 em 12/08 · +50% ·
-       base R$ 2.800,00 · calculado R$ 57,27 · +R$ 22,73" se explica. É também
-       o que separa bônus combinado de erro de digitação. */
+    // Registrar as etapas do cálculo para permitir a verificação posterior dos adicionais.
     let descricao = lancDesc.trim();
     if (ehLancHE && heValido) {
       const partes = [
@@ -1613,6 +1591,10 @@ export default function Custos() {
             )}
           </div>
           {competenciasVisiveis.length > 0 && <LegendaMeses />}
+          {aba === "global" && sessaoFinanceira && leitura.estado === "pronta" && (
+            <CaixaEmpresa key={sessaoFinanceira} hoje={hojeFolha} esperada={esperada} sessao={sessaoFinanceira}
+              mes={compAtiva} pagamentos={historicoEquipe} />
+          )}
           {aba !== "sync" && sessaoFinanceira && compAtiva >= INICIO_FOLHA_DIARIA && (
             <ResumoAutomatico mes={compAtiva} cobertura={cobertura} pago={pagoMes} rodada={rodadaDoMes}
               esperada={esperada} inicial={aguardando || !diaria} falha={semSituacao || leitura.estado === "erro"}
@@ -1995,7 +1977,7 @@ export default function Custos() {
                 ) : (
                   <div className="space-y-5">
                     {/* Cards em cima e as despesas em linha embaixo (pedido do
-                        Léo, 07/09/2026): os quatro números primeiro, a lista
+                        responsável, 07/09/2026): os quatro números primeiro, a lista
                         por tipo na largura toda — cabe mais e lê melhor. */}
                     {/* Destaques do mês */}
                     <div className="rh-stats">
@@ -2032,9 +2014,7 @@ export default function Custos() {
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {linhasMes.map((l) => (
-                            /* Ver "Comissão R$ 42.310" e não saber quem recebeu
-                               era o buraco da conferência do mês — os dois cards
-                               vizinhos já abrem a lista. */
+                            /* Detalhar os pagamentos desta verba. */
                             <tr key={l.tipo} className="cursor-pointer hover:bg-slate-50/60" onClick={() => abrirDrillTipo(l.tipo)} title={`Ver quem recebeu ${l.tipo}`}>
                               <td className="td">
                                 <span className="flex items-center gap-2">
@@ -2042,7 +2022,7 @@ export default function Custos() {
                                   {l.tipo}
                                 </span>
                               </td>
-                              {/* A régua de % (pedido do Léo, 07/09/2026): a composição
+                              {/* A régua de % (pedido do responsável, 07/09/2026): a composição
                                   do mês num relance — o que está pesando salta aos olhos. */}
                               <td className="td w-56">
                                 <span className="flex items-center gap-2">
@@ -2120,7 +2100,7 @@ export default function Custos() {
                  contas. Sem o plano do contador, mandar a pessoa "classificar"
                  é mandar procurar o que não existe — e o zero parecia resultado. */
               semPlanoNaComp ? (
-                /* Sem cartão vazio com botão (pedido do Léo, 07/09/2026): o
+                /* Sem cartão vazio com botão (pedido do responsável, 07/09/2026): o
                    plano vem sozinho do Mubisys ao abrir o mês. Se não veio, a
                    linha diz, e o chip lá em cima leva a Importação e conferência. */
                 <p className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
@@ -2491,10 +2471,7 @@ export default function Custos() {
                           onClick={() => setComEncargos(true)}
                         />
                       </div>
-                      {/* O que a pessoa recebeu, por inteiro — e onde cada parte
-                          entra. Sem isto, ver "encargos sobre o bruto (R$ 20.418)"
-                          ao lado de um custo pago de R$ 25.788 não explicava os
-                          R$ 5.370 do meio, que são justamente faxina e empreita. */}
+                        {/* Separar pagamentos de serviços da base de encargos. */}
                       <div className="rounded-xl border border-slate-200/70 bg-white p-3">
                         <div className="flex items-baseline justify-between">
                           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total recebido no mês</p>
@@ -2566,7 +2543,7 @@ export default function Custos() {
                                 )}
                               </span>
                             </td>
-                            {/* Régua de % também aqui (pedido do Léo, 07/09/2026):
+                            {/* Régua de % também aqui (pedido do responsável, 07/09/2026):
                                 a parte de cada lançamento no mês da pessoa. */}
                             <td className="w-44 px-3 py-2">
                               <span className="flex items-center gap-2">
@@ -2774,7 +2751,7 @@ export default function Custos() {
                 ))}
               </Select>
             </Campo>
-            {/* A planilha do contador saiu de cena (pedido do Léo, 07/09/2026):
+            {/* A planilha do contador saiu de cena (pedido do responsável, 07/09/2026):
                 o plano vem só do Contas a Pagar. O que já foi importado por
                 planilha continua valendo como está — nesses meses o ERP só
                 confere. */}
@@ -2787,7 +2764,7 @@ export default function Custos() {
               <RefreshCw className={"h-4 w-4" + (buscandoPlano ? " animate-spin" : "")} />
               {buscandoPlano || "Puxar do Mubisys"}
             </button>
-            {/* O ano inteiro de uma vez (pedido do Léo, 07/09/2026): mês a mês,
+            {/* O ano inteiro de uma vez (pedido do responsável, 07/09/2026): mês a mês,
                 pelo mesmo caminho seguro, sem prévia. Mês do contador é pulado. */}
             <Campo label="Ano" className="sm:w-28">
               <Select value={anoPlano} onChange={(e) => setAnoPlano(e.target.value)}>
@@ -2999,7 +2976,7 @@ export default function Custos() {
                 {/* ---------- Vínculos guardados ----------
                     Um vínculo errado era invisível: só reaparecia se o mesmo
                     nome voltasse numa importação, e enquanto isso mandava
-                    dinheiro para a ficha errada calado. Achado do Léo em
+                    dinheiro para a ficha errada calado. Achado do responsável em
                     07/09/2026 ("esse pedro henrique santos oliveira não
                     existe"). Aqui todos ficam à vista, com o ID da pessoa. */}
                 <VinculosSalvos
@@ -3305,7 +3282,7 @@ export default function Custos() {
                         const escolhido = config.vinculosMubi?.[normNome(n.nome)] ?? "";
                         /* ORIGEM QUE NÃO É PESSOA ("Sem credor", "Colaboradores").
                            A tela oferecia o "Vincular a…" do grupo e o sistema
-                           depois RECUSAVA — o Léo travou aqui em 08/09/2026
+                           depois RECUSAVA — o responsável travou aqui em 08/09/2026
                            procurando as duas faxinas. Agora o caminho certo é o
                            único oferecido: título a título, já aberto. */
                         const semNome = ehOrigemGenerica(n.nome);
@@ -3667,13 +3644,7 @@ export default function Custos() {
                   Falta o salário base para calcular. Digite acima — e vale cadastrar em Colaboradores para não precisar de novo.
                 </p>
               ) : heValido ? (
-                /* A conta escrita passo a passo, com os MESMOS números que o
-                   sistema usa. Antes ela mostrava os passos arredondados e
-                   cravava um total que eles não produzem: dizia "R$ 16,79/h ×
-                   4,5h" e gravava R$ 75,52, quando na calculadora dá R$ 75,56.
-                   Três centavos bastaram para o RH dizer "está calculando
-                   errado" — e estava, no que importa. Agora cada linha daqui
-                   refaz na mão e bate. */
+            /* Exibir as mesmas etapas e arredondamentos do cálculo. */
                 <p className="text-xs text-slate-500">
                   {formatBRL(heSalarioNum)} ÷ {heDivisorNum.toLocaleString("pt-BR")}h = {formatBRL(heCalc.valorHoraNormal)}/h
                   {" · "}+{hePctNum.toLocaleString("pt-BR")}% = {formatBRL(heCalc.valorHoraExtra)}/h
@@ -3741,10 +3712,10 @@ export default function Custos() {
   );
 }
 
-// ===================== Custo Global de Funcionários (bate com o DRE) =====================
+// ===================== Plano por vencimento e folha por competência =====================
 // Soma as contas do grupo "Funcionários" do plano de contas — as que começam com
 // "2.1." (Salário, Adiantamento, FGTS, Férias, Comissão Interna, Alimentação,
-// Confraternização, etc.). É a MESMA base que o DRE usa, então o total bate.
+// Confraternização, etc.). O plano parcial não representa todo o caixa.
 // Diferente da "Folha real" (que soma o pago por pessoa), aqui é a visão contábil
 // global, incluindo os custos coletivos (alimentação, confraternização, FGTS mensal).
 // O mês vem da página (seletor único para as três abas, 06/09/2026): o bloco
@@ -3815,7 +3786,7 @@ function CustoGlobalFuncionarios({
         <Layers className="h-4 w-4 shrink-0 text-slate-400" />
         <p className="min-w-[14rem] flex-1 text-sm text-slate-600">
           <span className="font-medium text-slate-700">{compAtiva ? `Sem plano de contas em ${compLabelLongo(compAtiva)}` : "Sem plano de contas importado"}.</span>{" "}
-          O custo global depende do plano de contas deste mês, que chega sozinho do Mubisys ao abrir o mês. Até lá este bloco fica indisponível, não zerado.
+          O plano por vencimento ainda não chegou. A consulta de caixa no topo é independente.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => irMes(-1)} disabled={idx <= 0} className="btn-outline h-9 w-9 shrink-0 p-0 disabled:opacity-40" aria-label="Mês anterior" title="Mês anterior">
@@ -3830,9 +3801,7 @@ function CustoGlobalFuncionarios({
     );
   }
 
-  // A tabela pode estar filtrada por um card. O rodapé precisa fechar com as
-  // linhas que estão à vista — senão parece erro de soma (uma linha de R$ 2 mil
-  // com um total de R$ 94 mil embaixo, dizendo 100%).
+  // O rodapé deve refletir as linhas visíveis depois da filtragem.
   const visiveis = grupos.filter((g) => !contaFoco || g.cod === contaFoco);
   const somaVisivel = visiveis.reduce((s, g) => s + g.valor, 0);
 
@@ -3840,7 +3809,7 @@ function CustoGlobalFuncionarios({
     <div className="space-y-6">
       <Card>
         <CardHeader
-          title="Custo global de funcionários"
+          title="Plano por vencimento e folha por competência"
           subtitle={`Contas de pessoal (grupo ${PREFIXO_FUNCIONARIOS}*) · ${compLabelLongo(compAtiva)}`}
           icon={<Layers className="h-5 w-5" />}
           action={
@@ -3864,9 +3833,9 @@ function CustoGlobalFuncionarios({
               <p className="mt-0.5 text-xs text-slate-500">O que foi pago a cada colaborador — a folha geral do mês, logo acima.</p>
             </div>
             <div className="rounded-2xl border border-brand/30 bg-brand/5 p-3">
-              <p className="text-xs font-medium text-brand">Custo global (contábil)</p>
+              <p className="text-xs font-medium text-brand">Plano salvo no RH</p>
               <p className="mt-1 text-xl font-bold text-brand-ink">{formatBRL(total)}</p>
-              <p className="mt-0.5 text-xs text-slate-500">Grupo {PREFIXO_FUNCIONARIOS}* do plano — bate com o "Funcionários" no DRE.</p>
+              <p className="mt-0.5 text-xs text-slate-500">Grupo {PREFIXO_FUNCIONARIOS}* do plano por vencimento. A importação do ERP pode excluir títulos individuais.</p>
             </div>
           </div>
 
@@ -3973,7 +3942,7 @@ function CustoGlobalFuncionarios({
             </p>
           )}
           <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-            Esta é a visão <strong>contábil</strong> (plano de contas, grupo {PREFIXO_FUNCIONARIOS}*) — inclui os custos coletivos como alimentação, confraternização e o FGTS mensal. É a mesma base do DRE, então o total deve bater. A folha real <strong>por pessoa</strong> está na aba "Financeiro do RH"; a folha geral do mês, logo acima.
+            O plano salvo inclui despesas coletivas e pode estar incompleto. Consulte o <strong>caixa de pessoal</strong> para ver os pagamentos da empresa e a aba <strong>Por pessoa</strong> para ver o que está registrado em cada ficha.
           </p>
         </CardBody>
       </Card>

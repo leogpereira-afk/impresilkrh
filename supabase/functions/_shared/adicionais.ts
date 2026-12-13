@@ -94,6 +94,11 @@ export function baixasDoTitulo(t: Record<string, unknown>, inicio: string, fim: 
   const plano = String(t.plano_contas ?? "");
   const verba = grupoAdicional(plano);
   if (!verba) return [];
+  return movimentosDoTitulo(t, inicio, fim, verba);
+}
+
+export function movimentosDoTitulo<V extends string>(t: Record<string, unknown>, inicio: string, fim: string, verba: V) {
+  const plano = String(t.plano_contas ?? "");
   const id = String(t.id ?? "").trim();
   if (!/^\d{1,18}$/.test(id)) throw new Error("Título sem identificação");
   const codigo = plano.split("-")[0].trim();
@@ -103,11 +108,21 @@ export function baixasDoTitulo(t: Record<string, unknown>, inicio: string, fim: 
     ? t.pagamentos
     : [{ data_pagamento: t.data_pagamento || t.data_credito, valor: t.valor_pagamento }];
   const porDia = new Map<string, number>();
+  const parcelas = new Map<string, string>();
   for (const p of partes) {
     const dia = iso(p.data_pagamento || p.data_credito);
     if (!dia) throw new Error("Baixa sem data válida");
     if (dia < inicio || dia > fim) continue;
-    porDia.set(dia, (porDia.get(dia) ?? 0) + centavos(p.valor));
+    const valor = centavos(p.valor);
+    const chave = String(p.id_pagamento ?? p.pagamento_id ?? p.id ?? "").trim();
+    if (chave) {
+      const soma = dia + ":" + valor;
+      const antes = parcelas.get(chave);
+      if (antes && antes !== soma) throw new Error("Parcela divergente");
+      if (antes) continue;
+      parcelas.set(chave, soma);
+    }
+    porDia.set(dia, (porDia.get(dia) ?? 0) + valor);
   }
   return [...porDia].map(([dia, valor]) => ({ id, codigo, verba, centavos: valor, dia, vencimento, dre }));
 }

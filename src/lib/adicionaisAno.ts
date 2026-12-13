@@ -11,12 +11,16 @@ import {
 } from "../../supabase/functions/_shared/adicionais";
 export { adicionais, type Verba };
 
+import type { MovimentoPessoal, CaixaPagina } from "../../supabase/functions/_shared/caixaEmpresa";
+import type { ControleCaixa } from "./caixaEmpresa";
+
 export type CaixaMes = {
+  controle?: ControleCaixa | null;
   mes: string;
   estado: string;
   rodada: string;
   caixa: boolean;
-  dados: { conflitos?: string[]; ate: string; em: string; linhas: MovimentoAdicional[] } | null;
+  dados: { empresas?: CaixaPagina["empresas"]; outras?: MovimentoPessoal[]; copias?: number; conflitos?: string[]; ate: string; em: string; linhas: MovimentoAdicional[] } | null;
 };
 type Linha = MovimentoAdicional & { motivo: string; competencia: string | null; desligado?: boolean; detalhado?: boolean };
 
@@ -123,7 +127,9 @@ export function apurarAdicionais(
     const mes = ano + "-" + String(i + 1).padStart(2, "0");
     const fonte = dados.find((x) => x.mes === mes), caixa = fonte?.dados;
     const futuro = mes > hoje.slice(0, 7);
-    const lido = !futuro && !!caixa;
+    const e = caixa?.empresas;
+    const empresaIncompleta = !!e && (e.ausente + e.numero + e.conflito > 0 || (!e.propria && !!e.outra));
+    const lido = !futuro && !!caixa && !empresaIncompleta;
     const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter(l => !soDre || l.dre).map(l => {
       const fichas = porTitulo.get(l.id) ?? [];
       const pendencia = caixa?.conflitos?.includes(l.id)
@@ -147,6 +153,8 @@ export function apurarAdicionais(
       ? (lido ? "Falha, última leitura" : "Falha na consulta")
       : atualizando
       ? (lido ? "Atualizando, leitura anterior" : "Atualizando")
+      : empresaIncompleta
+      ? "Empresa não confirmada"
       : !caixa
       ? "Sem leitura"
       : parcial
