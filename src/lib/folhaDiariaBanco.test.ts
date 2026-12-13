@@ -303,5 +303,44 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     for (const l of excluidos) expect(await um("select coalesce(registro->>'statusErp','') x from registros where id=$1",[l.legado]) || "").toBe("");
     expect(await um("select count(*)::int x from registros where colecao='recuperacoesFolha' and registro->'tocados' @> '[{\"id\":\"pg_mig_1\"}]'")).toBe(1);
     expect(await um("select rh_folha.conciliar('2026-01',$1::jsonb)->>'iguais' x",[JSON.stringify(validos)])).toBe("2");
+
+    await db.exec("update rh_folha.fila set estado='concluida',caixa=false,chamada=null,execucao=null,lote='[]'; update config_global set config='{\"empresaNome\":\"Fictícia\"}'");
+    await migration("20261213100000_rh_caixa_empresa");
+    expect(await um("select has_table_privilege('authenticated','rh_folha.controle_caixa','SELECT') x")).toBe(false);
+    expect(await um("select has_function_privilege('authenticated','public.rh_caixa_entregar(uuid,jsonb,boolean,text)','EXECUTE') x")).toBe(false);
+    await db.exec(`insert into rh_folha.controle_caixa values ('2026-01','2026-01-31',9000,4000,1000,3400,rh_folha.marca_empresa());
+      update rh_folha.fila set estado='aguardando',caixa=true,rodada='2026-01-31',pagina=1,
+        referencia=null,paginas='{}',tentativas=0 where competencia='2026-01'`);
+    const enviarCaixa=(id:string,movimentos:unknown[],mais=false,pag='a')=>
+      um<boolean>("select rh_caixa_entregar($1,$2::jsonb,$3,$4) x",[id,JSON.stringify({movimentos,
+        empresas:{propria:movimentos.length,outra:0,ausente:0,numero:0,conflito:0}}),mais,pag]);
+    const sal={...nota,id:"37",centavos:4000,codigo:"2.1.4",verba:"salario"};
+    const reservaCaixa=await autorizar();
+    await db.exec("set role service_role");
+    await expect(enviarCaixa(reservaCaixa,[{...sal,nome:"omitido"}])).rejects.toThrow(/inválido/);
+    await expect(enviarCaixa(reservaCaixa,[{...sal,codigo:"2.14.2"}])).rejects.toThrow(/inválido/);
+    await expect(enviarCaixa(reservaCaixa,[{...sal,dia:"2026-02-01"}])).rejects.toThrow(/inválido/);
+    expect(await enviarCaixa(reservaCaixa,[nota,sal],true)).toBe(true);
+    expect(await enviarCaixa(reservaCaixa,[nota,sal],true)).toBe(false);
+    await db.exec("reset role");
+    expect((await lista())?.[0]).toMatchObject({dados:null,controle:{pessoal:9000}});
+    const seguinte=await autorizar();
+    await db.exec("set role service_role");
+    await expect(enviarCaixa(seguinte,[sal])).rejects.toThrow(/repetida/);
+    await expect(enviarCaixa(seguinte,[{...sal,centavos:1}],false,"b")).rejects.toThrow(/divergentes/);
+    expect(await enviarCaixa(seguinte,[sal],false,"b")).toBe(true);
+    await db.exec("reset role");
+    expect((await lista())?.[0]).toMatchObject({estado:"concluida",dados:{linhas:[nota],outras:[sal],copias:1}});
+    expect(await contar("pagamentos")).toBe(quantidade);
+    await db.exec("update perfis set perfil='GESTOR'");
+    expect(await lista()).toEqual([]);
+    await db.exec("update perfis set perfil='ADMIN_RH'; update config_global set config='{}'");
+    expect((await lista())?.[0]).toMatchObject({dados:null,controle:null});
+    await db.exec("update rh_folha.fila set estado='concluida',execucao=null,chamada=null,caixa=false");
+    await expect(db.exec("select rh_folha.reler_ano(2026,false)")).rejects.toThrow(/empresa confirmada/);
+    await db.exec("select rh_folha.reler_ano(2026,true)");
+    expect(await um("select bool_and(caixa) x from rh_folha.fila where left(competencia,4)='2026'")).toBe(true);
+    await expect(db.exec("select rh_folha.reler_ano(2026,true)")).rejects.toThrow(/Aguardar/);
+    expect(await contar("pagamentos")).toBe(quantidade);
   } finally { await db.close(); }
 }, 30000);

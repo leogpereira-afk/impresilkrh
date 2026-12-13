@@ -6,6 +6,7 @@ import { recebidoNaFolha, coberturaFolha } from "@/lib/folhaDiariaCobertura";
 import { semCopiasDeBaixas } from "@/lib/painelIndividual";
 import { useFolhaAutomatica } from "@/lib/useFolhaAutomatica";
 import { ehSocio } from "@/lib/societario";
+import { CaixaEmpresa } from "@/components/custos/CaixaEmpresa";
 import { ResumoAutomatico } from "@/components/custos/ResumoAutomatico";
 import { quemEstaEmExperiencia } from "@/lib/emExperiencia";
 import { CATEGORIAS_EXAME, semExameOcupacional } from "@/lib/exameDuplicado";
@@ -88,7 +89,7 @@ export default function Painel() {
 
   const hojeFolha = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const semCopias = useMemo(() => semCopiasDeBaixas(pagamentos, hojeFolha), [pagamentos, hojeFolha]);
-  const { incompletas, leitura, diaria, esperada, semSituacao } =
+  const { incompletas, leitura, diaria, esperada, semSituacao, sessaoFinanceira } =
     useFolhaAutomatica(sessao?.perfil === "ADMIN_RH" ? sessao : null, hojeFolha, escopoBruto, semCopias);
   const lendo = leitura.estado === "inicial" || leitura.estado === "lendo";
 
@@ -286,10 +287,7 @@ export default function Painel() {
     .sort((a, b) => b.folha - a.folha);
   const folhaBarras = folhaPorArea.map((x) => ({ nome: x.nome, valor: x.folha }));
   const totalPessoasFolha = new Set(pagsPeriodo.map((p) => p.colaboradorId)).size;
-  /* Abre EXATAMENTE quem foi contado na barra. Abrir `ativos da área` trazia
-     gente sem pagamento no período (e deixava de fora quem foi pago e já saiu):
-     a barra dizia "8 pessoas · R$ 42.000" e a lista abria com 11 nomes, alguns
-     com zero na competência. */
+  // Usar exatamente as pessoas com pagamento que compõem a barra.
   const abrirFolhaArea = (id: string, nomeCompleto: string) => {
     const pagos = pessoasAreaMap.get(id) ?? new Set<string>();
     const gente = d.colaboradores.filter((c) => pagos.has(c.id));
@@ -299,8 +297,7 @@ export default function Painel() {
     const area = folhaPorArea.find((x) => x.nome === nome);
     if (area) abrirFolhaArea(area.id, area.nomeCompleto);
   };
-  // "Horas Extras: R$ 18.400" e ninguém sabia QUEM. O card ao lado (folha por
-  // setor) já abre a lista no clique — este era o único que não abria.
+  // Abrir o mesmo detalhamento por tipo de pagamento.
   const abrirFolhaTipo = (tipo: string) => {
     const doTipo = pagsPeriodo.filter((p) => p.tipo === tipo);
     const ids = new Set(doTipo.map((p) => p.colaboradorId));
@@ -449,6 +446,10 @@ export default function Painel() {
 
       {sessao?.perfil === "ADMIN_RH" && (
         <Link to="/custos?aba=global" className="mb-4 block rounded-2xl hover:shadow-sm">
+          {sessaoFinanceira && leitura.estado === "pronta" && (
+            <CaixaEmpresa key={sessaoFinanceira} compacto sessao={sessaoFinanceira} hoje={hojeFolha}
+              esperada={esperada} mes={competenciaImportada} pagamentos={pagsFolha} />
+          )}
           {lendo || leitura.semCopia || !competenciaImportada ? (
             <p role="status" className="rounded-xl border bg-white p-3 text-sm">
               {lendo ? "Sincronizando dados do RH..." : leitura.estado === "erro"

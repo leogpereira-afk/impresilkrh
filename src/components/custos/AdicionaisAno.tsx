@@ -45,6 +45,7 @@ export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, c
     pagamentos,
     soDre,
   ]);
+  const referencias = dados?.flatMap(m => m.controle ? [m.controle] : []) ?? [];
   const parcial = anoRh.lidos !== anoRh.previstos || anoRh.meses.some((m) => m.falhou || m.atualizando);
   const { linhas, porMotivo, total } = useMemo(
     () => filtrarAdicionais(anoRh.linhas, { mes, verba, motivo, pendentes }),
@@ -68,7 +69,7 @@ export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, c
           <div>
             <h2 className="text-lg font-semibold text-brand-ink">Adicionais do Mubi</h2>
             <p className="text-sm text-slate-600">
-              Impresilk e Universo por data de pagamento. Atualização diária às 5h de Brasília.
+              Impresilk por data de pagamento. Atualização diária às 5h de Brasília.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -107,6 +108,10 @@ export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, c
             : (parcial ? "Leitura parcial. " : "") + anoRh.lidos + " de " + anoRh.previstos +
               " meses disponíveis." + (ano === atual ? " O mês atual está em andamento." : "")}
         </p>
+        {referencias.length > 0 && <p className="mt-2 text-sm text-brand">
+          Relatório da empresa · {referencias.length} meses até {formatDate(referencias[referencias.length - 1].ate)} ·
+          {" "}<strong>{dinheiro(referencias.reduce((s, c) => s + c.adicionais, 0))}</strong> de adicionais. Esta referência não se soma aos títulos.
+        </p>}
         {anoRh.lidos > 0 && (
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {[
