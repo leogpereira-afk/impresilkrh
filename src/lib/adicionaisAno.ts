@@ -1,5 +1,5 @@
 import type { Pagamento } from "@/data/types";
-import { competenciaPagto, idMubiDe } from "./custos";
+import { competenciaPagto, ehManual, idMubiDe } from "./custos";
 import { pagoNaFolha } from "./folhaDiariaCobertura";
 import { planoDaDescricao } from "./tipoDoPlano";
 import {
@@ -18,7 +18,7 @@ export type CaixaMes = {
   caixa: boolean;
   dados: { conflitos?: string[]; ate: string; em: string; linhas: MovimentoAdicional[] } | null;
 };
-type Linha = MovimentoAdicional & { motivo: string; competencia: string | null; desligado?: boolean };
+type Linha = MovimentoAdicional & { motivo: string; competencia: string | null; desligado?: boolean; detalhado?: boolean };
 
 export const motivosPendentes = {
   semTitulo: "Sem título no RH",
@@ -64,6 +64,8 @@ export function somarAdicionais(linhas: Linha[]) {
     mubi,
     conferido,
     revisar: mubi - conferido,
+    detalhados: linhas.filter(l => l.detalhado).length,
+    valorDetalhado: linhas.reduce((n, l) => n + (l.detalhado ? l.centavos : 0), 0),
     quantidade: new Set(linhas.map((l) => l.id)).size,
     pendentes: new Set(linhas.filter((l) => l.motivo).map((l) => l.id)).size,
   };
@@ -91,6 +93,18 @@ function motivo(linha: MovimentoAdicional, fichas: Pagamento[], dividido: boolea
   return "";
 }
 
+// O ERP pode detalhar uma conta genérica já paga no RH. Só passamos por aqui
+// depois das validações de unicidade, conflito, baixa, datas, competência e
+// centavos. É uma correspondência de títulos, nunca uma prova de identidade.
+function podeDetalhar(l: MovimentoAdicional, p: Pagamento | undefined) {
+  return !!p && !!p.idMubi && String(p.idMubi) === l.id &&
+    (!p.id.startsWith("mubi-") || p.id === "mubi-" + l.id) && !ehManual(p) && !p.tipoTravado &&
+    p.statusErp === "PAGO" && p.tipo === tipoPorVerba.direto &&
+    p.competencia >= "2026-01" && grupoAdicional(planoDaDescricao(p.descricao)) === "direto" &&
+    l.verba !== "direto" && l.verba !== "outra" && Object.prototype.hasOwnProperty.call(tipoPorVerba, l.verba) &&
+    /^2\.1\.(11|14)(?:\.\d+)*$/.test(l.codigo) && l.centavos > 0;
+}
+
 export function apurarAdicionais(
   ano: number,
   hoje: string,
@@ -110,14 +124,20 @@ export function apurarAdicionais(
     const fonte = dados.find((x) => x.mes === mes), caixa = fonte?.dados;
     const futuro = mes > hoje.slice(0, 7);
     const lido = !futuro && !!caixa;
-    const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter((l) => !soDre || l.dre).map((l) => ({
-      ...l,
-      desligado: porTitulo.get(l.id)?.some(p => desligados.has(p.colaboradorId)),
-      motivo: caixa?.conflitos?.includes(l.id)
+    const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter(l => !soDre || l.dre).map(l => {
+      const fichas = porTitulo.get(l.id) ?? [];
+      const pendencia = caixa?.conflitos?.includes(l.id)
         ? "Conferir vínculo"
-        : motivo(l, porTitulo.get(l.id) ?? [], (vistos.get(l.id) ?? 0) > 1),
-      competencia: l.vencimento ? competenciaPagto(l.vencimento) : null,
-    }));
+        : motivo(l, fichas, (vistos.get(l.id) ?? 0) > 1);
+      const detalhado = pendencia === "Verba diferente" && fonte?.estado === "concluida" &&
+        !!caixa && l.dia.startsWith(mes + "-") && l.dia <= caixa.ate && l.dia <= hoje && podeDetalhar(l, fichas[0]);
+      return {
+        ...l, detalhado,
+        desligado: fichas.some(p => desligados.has(p.colaboradorId)),
+        motivo: detalhado ? "" : pendencia,
+        competencia: l.vencimento ? competenciaPagto(l.vencimento) : null,
+      };
+    });
     const atualizando = !!fonte && !["concluida", "falha"].includes(fonte.estado);
     const falhou = fonte?.estado === "falha";
     const parcial = mes === hoje.slice(0, 7);
@@ -147,4 +167,17 @@ export function apurarAdicionais(
     previstos: meses.filter((m) => !m.futuro).length,
     ...somarAdicionais(linhas),
   };
+}
+
+// Cópias exclusivas do painel de leitura. A chave é o título, nunca o nome.
+// A apuração recebe a lista inteira para rejeitar colisões entre fichas.
+export function detalharParaConsulta(ano: number, hoje: string, dados: CaixaMes[] | null, pagamentos: Pagamento[]) {
+  if (!dados?.length) return pagamentos;
+  const tipos = new Map(apurarAdicionais(ano, hoje, dados, pagamentos, false).linhas
+    .filter(l => l.detalhado).map(l => [l.id, tipoPorVerba[l.verba]]));
+  if (!tipos.size) return pagamentos;
+  return pagamentos.map(p => {
+    const tipo = tipos.get(idMubiDe(p) ?? "");
+    return tipo ? { ...p, tipo, detalhadoPeloMubi: true } : p;
+  });
 }

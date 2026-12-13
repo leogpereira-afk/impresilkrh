@@ -2,7 +2,11 @@ import { cicloVigente as escolherCiclo } from "@/lib/cicloVigente";
 import { useHoje } from '@/lib/useHoje';
 import { periodosFerias, resumoFeriasPessoa } from '@/lib/feriasPeriodos';
 import { riscoInformado } from "@/lib/qualidadeIndicadores";
-import { tituloPago } from "@/lib/mubiPagamentos";
+import { recebidoNaFolha, coberturaFolha } from "@/lib/folhaDiariaCobertura";
+import { semCopiasDeBaixas } from "@/lib/painelIndividual";
+import { useFolhaAutomatica } from "@/lib/useFolhaAutomatica";
+import { ehSocio } from "@/lib/societario";
+import { ResumoAutomatico } from "@/components/custos/ResumoAutomatico";
 import { quemEstaEmExperiencia } from "@/lib/emExperiencia";
 import { CATEGORIAS_EXAME, semExameOcupacional } from "@/lib/exameDuplicado";
 import { separarVigentes } from "@/lib/nrVigente";
@@ -29,7 +33,7 @@ import { useDominio, contaHeadcount, noQuadro } from "@/lib/dominio";
 import { useSessao } from "@/lib/session";
 import { colaboradoresVisiveis } from "@/lib/rbac";
 import { formatBRL, formatPercent, formatDate, parseData, MESES_PT, diasDeCalendario } from "@/lib/format";
-import { competenciaLabelLongo, somaPorTipo, serieMensal, corDoTipo, totalDe, TIPOS_ENCARGO } from "@/lib/folha";
+import { somaPorTipo, serieMensal, corDoTipo, totalDe } from "@/lib/folha";
 import { feriasEmCurso } from "@/lib/ferias";
 import { ARQUETIPOS, COR_POSICAO_FAIXA, COR_RISCO, JANELA_ALERTA_DIAS, COR_HUMOR, COR_PERFIL_COMPORTAMENTAL, HUMORES, PERFIS_COMPORTAMENTAIS } from "@/lib/constants";
 import { HOJE } from "@/data/_gen";
@@ -82,6 +86,12 @@ export default function Painel() {
     [sessao, d.colaboradores],
   );
 
+  const hojeFolha = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const semCopias = useMemo(() => semCopiasDeBaixas(pagamentos, hojeFolha), [pagamentos, hojeFolha]);
+  const { incompletas, leitura, diaria, esperada, semSituacao } =
+    useFolhaAutomatica(sessao?.perfil === "ADMIN_RH" ? sessao : null, hojeFolha, escopoBruto, semCopias);
+  const lendo = leitura.estado === "inicial" || leitura.estado === "lendo";
+
   if (sessao?.perfil === "COLABORADOR") {
     return <PainelPessoal />;
   }
@@ -113,7 +123,7 @@ export default function Painel() {
   const ids = new Set(escopo.map((c) => c.id));
   // Para o histórico mês a mês, inclui TODOS (até ex-colaboradores), senão os
   // pagamentos passados de quem saiu somem e os meses antigos ficam subestimados.
-  const idsBruto = new Set(escopoBruto.map((c) => c.id));
+  const idsBruto = new Set(escopoBruto.filter(c => !ehSocio(c)).map(c => c.id));
   const ativos = escopo.filter((c) => contaHeadcount(c, d.statusById));
 
   // ---------- Métricas de PERÍODO (respeitam o filtro de mês/ano) ----------
@@ -219,21 +229,17 @@ export default function Painel() {
   // depende do status de hoje (quem saiu em junho recebeu em março), e FGTS/INSS
   // ficam fora dos dois — antes o card e a barra da MESMA competência diziam
   // números diferentes (auditoria de 07/09/2026).
-  const pagsFolha = pagamentos.filter((p) => idsBruto.has(p.colaboradorId) && tituloPago(p.statusErp) && !TIPOS_ENCARGO.includes(p.tipo));
+  const pagsFolha = semCopias.filter(p => idsBruto.has(p.colaboradorId) && recebidoNaFolha(p));
   const pagsEscopo = pagsFolha;
   const pagsPeriodo = compFiltro
     ? pagsEscopo.filter((p) => p.competencia === compFiltro)
     : pagsEscopo.filter((p) => p.competencia.startsWith(`${filtroAno}-`));
   const folhaTotal = totalDe(pagsPeriodo);
-  const competenciaImportada = pagsFolha.reduce((ultima, p) => (
-    p.idMubi && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.competencia) && p.competencia > ultima
-      ? p.competencia
-      : ultima
-  ), "");
-  const importadosNaUltima = pagsFolha.filter((p) => p.idMubi && p.competencia === competenciaImportada);
-  const tiposImportados = new Set(importadosNaUltima.map((p) => p.tipo));
-  const importacaoParcial = !tiposImportados.has("Salário") || !tiposImportados.has("Adiantamento");
-
+  const competenciaImportada = pagsFolha.reduce((ultima, p) =>
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(p.competencia) && p.competencia > ultima ? p.competencia : ultima, "");
+  const importadosNaUltima = pagsFolha.filter(p => p.competencia === competenciaImportada);
+  const rodada = diaria?.find(m => m.competencia === competenciaImportada);
+  const cobertura = coberturaFolha(competenciaImportada, escopoBruto, semCopias, rodada);
 
   // Competência anterior (para a tendência) — apenas no modo "mês".
   const compAnterior = (() => {
@@ -249,11 +255,13 @@ export default function Painel() {
   const temAnterior = folhaMesAnterior > 0;
   // Ciclo "em andamento": competência sem uma das pontas (adiantamento OU saldo de salário).
   const tiposNoPeriodo = new Set(pagsPeriodo.map((p) => p.tipo));
-  const cicloIncompleto = !!compFiltro && pagsPeriodo.length > 0 && (!tiposNoPeriodo.has("Salário") || !tiposNoPeriodo.has("Adiantamento"));
+  const cicloIncompleto = compFiltro
+    ? incompletas.has(compFiltro) || !tiposNoPeriodo.has("Salário") || !tiposNoPeriodo.has("Adiantamento")
+    : [...incompletas].some(m => m.startsWith(filtroAno + "-"));
   // Mês anterior parcial (só uma ponta do ciclo) distorce a variação % — então
   // só mostramos a tendência quando ambas as competências estão fechadas.
   const tiposAnterior = new Set(pagsEscopo.filter((p) => p.competencia === compAnterior).map((p) => p.tipo));
-  const anteriorIncompleto = !tiposAnterior.has("Salário") || !tiposAnterior.has("Adiantamento");
+  const anteriorIncompleto = (!!compAnterior && incompletas.has(compAnterior)) || !tiposAnterior.has("Salário") || !tiposAnterior.has("Adiantamento");
 
   // Composição da folha por TIPO (salário, adiantamento, horas extras, benefícios…).
   const folhaPorTipo = somaPorTipo(pagsPeriodo);
@@ -312,11 +320,11 @@ export default function Painel() {
 
   // ---------- Folha comparativa mês a mês (valores reais) ----------
   const serieFolha = serieMensal(pagsFolha);
-  const folhaComparativa = serieFolha.map((s) => ({ nome: s.nome, valor: s.valor }));
+  const folhaComparativa = serieFolha.map(s => ({ nome: s.nome + (incompletas.has(s.competencia) ? "*" : ""), valor: s.valor }));
   // Clicar na barra de um mês leva o Painel inteiro para aquela competência —
   // o rótulo do gráfico ("Mar/2026") volta a virar ano+mês do filtro.
   const irParaCompetencia = (rotulo: string) => {
-    const achou = serieFolha.find((x) => x.nome === rotulo);
+    const achou = serieFolha.find((x) => x.nome === rotulo.replace(/\*$/, ""));
     if (!achou) return;
     const [ano, mes] = achou.competencia.split("-").map(Number);
     if (ano && mes) { setFiltroAno(ano); setFiltroMes(mes); }
@@ -440,17 +448,17 @@ export default function Painel() {
       </PageHeader>
 
       {sessao?.perfil === "ADMIN_RH" && (
-        <Link to="/custos?aba=sync" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm hover:border-brand/40">
-          <span className="font-semibold text-slate-800">Última competência importada do Mubisys</span>
-          {competenciaImportada ? (
-            <>
-              <Badge variant={importacaoParcial ? "warning" : "neutral"}>{competenciaLabelLongo(competenciaImportada)}</Badge>
-              <span className="text-xs text-slate-600">
-                {importadosNaUltima.length} lançamento(s) de folha
-                {importacaoParcial && " · pode estar parcial"}
-              </span>
-            </>
-          ) : <span className="text-xs text-slate-600">Sem lançamentos de folha identificados com título do ERP.</span>}
+        <Link to="/custos?aba=global" className="mb-4 block rounded-2xl hover:shadow-sm">
+          {lendo || leitura.semCopia || !competenciaImportada ? (
+            <p role="status" className="rounded-xl border bg-white p-3 text-sm">
+              {lendo ? "Sincronizando dados do RH..." : leitura.estado === "erro"
+                ? "A folha está indisponível. O RH tentará novamente." : "Ainda não há baixas confirmadas na folha."}
+            </p>
+          ) : (
+            <ResumoAutomatico mes={competenciaImportada} cobertura={cobertura} pago={totalDe(importadosNaUltima)}
+              rodada={rodada} esperada={esperada} inicial={!diaria} falha={semSituacao || leitura.estado === "erro"}
+              parcial={incompletas.has(competenciaImportada) || cobertura.parcial} antesDaJanela={false} />
+          )}
         </Link>
       )}
 
@@ -502,14 +510,13 @@ export default function Painel() {
         <Link className="rh-pendencia" to="/sst?aba=certificacoes">
           {semRegistroNr ? "NRs sem registro" : <><strong>{nrsAlerta.length}</strong> NR(s) com prazo</>}
         </Link>
-        {sessao?.perfil === 'ADMIN_RH' && <Link className="rh-pendencia" to="/custos?aba=sync">Conferir pagamentos</Link>}
         <span className="basis-full text-[11px] text-slate-500 sm:ml-auto sm:basis-auto">Quadro atual. Ausência de registro não comprova regularidade.</span>
       </div>
-      {sessao?.perfil === "ADMIN_RH" && (
+      {sessao?.perfil === "ADMIN_RH" && !lendo && !leitura.semCopia && (
         <details className="group mb-4 rounded-xl border border-slate-200 bg-white px-4 open:pb-3">
           <summary className="cursor-pointer py-3 text-sm font-semibold text-slate-800 group-open:mb-1">Pagamentos da equipe · {rotuloPeriodo}</summary>
           {pagsPeriodo.length === 0 ? (
-            <p className="text-sm text-slate-500"><span className="font-medium text-slate-600">Sem pagamentos nesta competência.</span> Escolha outro mês/ano no filtro acima para ver a folha real.</p>
+            <p className="text-sm text-slate-500"><span className="font-medium text-slate-600">Sem baixa confirmada neste período.</span> Os valores aparecerão automaticamente.</p>
           ) : (
           <>
           <div className="grid items-start gap-4 lg:grid-cols-3">
@@ -518,7 +525,7 @@ export default function Painel() {
               value={formatBRL(folhaTotal)}
               icon={<Wallet className="h-5 w-5" />}
               accent="gold"
-              hint={`${totalPessoasFolha} colaborador(es)${cicloIncompleto ? " · ciclo em andamento" : ""}`}
+              hint={`${totalPessoasFolha} colaborador(es)${cicloIncompleto ? " · valor parcial" : ""}`}
               trend={temAnterior && !anteriorIncompleto && !cicloIncompleto ? { value: `${folhaSubiu ? "+" : "−"}${formatBRL(Math.abs(folhaVariacao))} (${formatPercent(Math.abs(folhaVariacaoPct))}) vs. mês anterior`, positivo: folhaSubiu } : undefined}
               title="Ver quem recebeu nesta competência"
               onClick={() => drill.abrir(
@@ -583,7 +590,7 @@ export default function Painel() {
               </CardBody>
             </Card>
             <Card>
-              <CardHeader title="Folha comparativa mês a mês" subtitle="Valores reais por competência (Dez/2025 e mês corrente podem estar parciais)" icon={<Wallet className="h-[18px] w-[18px]" />} />
+              <CardHeader title="Pagamentos registrados por mês" subtitle="* indica valor parcial. A cobertura pode mudar com as próximas baixas." icon={<Wallet className="h-[18px] w-[18px]" />} />
               <CardBody>
                 {/* O único gráfico do Painel sem clique — e o mesmo gráfico
                     abre em Relatórios. Clicar na barra joga o painel inteiro
@@ -957,7 +964,9 @@ function PainelPessoal() {
   const anoAtual = String(HOJE.getFullYear());
   // Mesmo motivo: "Meus ganhos no ano" é o que a PESSOA recebeu, e o botão ao
   // lado gera comprovante — encargo da empresa não entra.
-  const meusPagamentos = pagamentos.filter((p) => p.colaboradorId === c.id && tituloPago(p.statusErp) && !TIPOS_ENCARGO.includes(p.tipo));
+  const meusPagamentos = semCopiasDeBaixas(pagamentos,
+    new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }))
+    .filter(p => p.colaboradorId === c.id && recebidoNaFolha(p));
   const ganhoAno = meusPagamentos.filter((p) => p.competencia.startsWith(anoAtual)).reduce((s, p) => s + p.valor, 0);
 
   return (

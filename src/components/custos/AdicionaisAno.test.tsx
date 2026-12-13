@@ -40,7 +40,7 @@ it("abre as baixas por mês e só dispara a conferência de folha por ação exp
   const el = document.createElement("div"), root = createRoot(el), conferir = vi.fn(), previa = vi.fn();
   try {
     await act(async () =>
-      root.render(<AdicionaisAno hoje="2026-12-03" pagamentos={[]} ocupado={false} conferir={conferir} previaDosMeses={previa} />)
+      root.render(<AdicionaisAno sessao="teste" hoje="2026-12-03" pagamentos={[]} ocupado={false} conferir={conferir} previaDosMeses={previa} />)
     );
     expect(supabase?.rpc).toHaveBeenCalledWith("rh_adicionais_ano", { p_ano: 2026 });
     expect(el.textContent).toContain("12,34");

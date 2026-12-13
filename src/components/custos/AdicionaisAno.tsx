@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { Pagamento } from "@/data/types";
-import { adicionais, apurarAdicionais, filtrarAdicionais, type CaixaMes, type MotivoPendente, type Verba } from "@/lib/adicionaisAno";
+import { adicionais, apurarAdicionais, filtrarAdicionais, type MotivoPendente, type Verba } from "@/lib/adicionaisAno";
 import { competenciaLabel } from "@/lib/folha";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
-import { supabase } from "@/lib/supabase";
+import { useCaixaAno } from "@/lib/useConsultaFolha";
 
 type Props = {
+  sessao: string;
   pagamentos: Pagamento[];
   desligados?: ReadonlySet<string>;
   hoje: string;
@@ -27,53 +28,15 @@ const tabela =
   "w-full whitespace-nowrap text-right text-sm tabular-nums [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_thead]:bg-slate-50 [&_thead]:text-slate-600 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100";
 const seletor = "min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm";
 
-export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
+export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
   const atual = Math.max(2026, Number(hoje.slice(0, 4)));
   const [ano, mudarAno] = useState(atual);
   const [soDre, mudarDre] = useState(false);
-  const [busca, atualizar] = useState(0);
   const [mes, filtrarMes] = useState("");
   const [verba, filtrarVerba] = useState<Verba | "">("");
-  const [pendentes, soPendentes] = useState(true);
+  const [pendentes, soPendentes] = useState(false);
   const [motivo, filtrarMotivo] = useState<MotivoPendente | "">("");
-  const [dados, definir] = useState<CaixaMes[] | null>(null);
-  const [erro, falhou] = useState(false);
-  const [lendo, lendoAgora] = useState(false);
-  useEffect(() => {
-    let saiu = false;
-    let timer: number;
-    const db = supabase;
-    async function ler() {
-      lendoAgora(true);
-      try {
-        if (!db) throw new Error("Sem conexão");
-        const { data, error } = await db.rpc("rh_adicionais_ano", { p_ano: ano }).abortSignal(
-          AbortSignal.timeout(15000),
-        );
-        if (saiu) return;
-        if (error || !Array.isArray(data)) throw new Error("Leitura indisponível");
-        const lista: CaixaMes[] = data;
-        definir(lista);
-        falhou(false);
-        timer = window.setTimeout(
-          ler,
-          lista.some((m) => !["falha", "concluida"].includes(m.estado)) ? 30000 : 300000,
-        );
-      } catch {
-        if (saiu) return;
-        definir(null);
-        falhou(true);
-        timer = window.setTimeout(ler, 60000);
-      } finally {
-        if (!saiu) lendoAgora(false);
-      }
-    }
-    void ler();
-    return () => {
-      saiu = true;
-      window.clearTimeout(timer);
-    };
-  }, [ano, busca]);
+  const { dados, erro, lendo, atualizar } = useCaixaAno(ano, sessao);
   const anoRh = useMemo(() => apurarAdicionais(ano, hoje, dados ?? [], pagamentos, soDre, desligados), [
     desligados,
     ano,
@@ -114,8 +77,6 @@ export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir,
               aria-label="Ano dos adicionais"
               value={ano}
               onChange={(e) => {
-                definir(null);
-                falhou(false);
                 filtrarMes("");
                 filtrarVerba("");
                 filtrarMotivo("");
@@ -133,14 +94,14 @@ export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir,
               <option value="todos">Todas as baixas</option>
               <option value="dre">Somente as que compõem a DRE</option>
             </select>
-            <button type="button" className="btn-outline" disabled={lendo} onClick={() => atualizar((n) => n + 1)}>
+            <button type="button" className="btn-outline" disabled={lendo} onClick={atualizar}>
               <RefreshCw className={"h-4 w-4 " + (lendo ? "animate-spin" : "")} /> Atualizar leitura
             </button>
           </div>
         </div>
         <p role="status" className={"mt-3 text-sm " + (parcial ? "text-amber-800" : "text-slate-600")}>
           {erro
-            ? "Não foi possível consultar o Mubi. Tente atualizar a leitura."
+            ? (dados ? "Última leitura disponível. " : "") + "Sem resposta do Mubi. O RH tentará novamente."
             : !dados
             ? "Consultando os meses…"
             : (parcial ? "Leitura parcial. " : "") + anoRh.lidos + " de " + anoRh.previstos +
@@ -158,13 +119,13 @@ export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir,
               {
                 label: "Também no RH",
                 valor: anoRh.conferido,
-                detalhe: "Mesmos títulos, datas, verbas e valores",
+                detalhe: "Mesmo título, datas e valor. Inclui contas detalhadas pelo Mubi.",
                 cor: "bg-emerald-50 text-emerald-950",
               },
               {
-                label: "Para conferir",
+                label: "Diferenças em separado",
                 valor: anoRh.revisar,
-                detalhe: anoRh.pendentes + " títulos com pendência",
+                detalhe: anoRh.pendentes + " títulos fora da soma conciliada",
                 cor: "bg-amber-50 text-amber-950",
               },
             ].map((t) => (
@@ -177,10 +138,15 @@ export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir,
           </div>
         )}
         <p className="mt-3 text-xs leading-5 text-slate-600">
-          A conferência inclui os códigos 2.1.11 e 2.1.14 pelo nome da verba. Os títulos já lançados estão no total
-          da equipe. A folha usa o vencimento do dia 16 ao dia 15 seguinte. Diferenças de vínculo, valor ou data
-          exigem revisão antes de lançar.
+          O Mubi mostra as baixas do mês civil nas contas 2.1.11 e 2.1.14. A folha agrupa os vencimentos
+          do dia 16 ao dia 15 seguinte. Somar os dois totais duplicaria pagamentos.
         </p>
+        {anoRh.detalhados > 0 && (
+          <p className="mt-1 text-xs text-slate-600">
+            O Mubi detalhou {anoRh.detalhados} {anoRh.detalhados === 1 ? "título" : "títulos"} de honorários
+            já no RH ({dinheiro(anoRh.valorDetalhado)}). A leitura preserva a ficha e o lançamento original.
+          </p>
+        )}
       </div>
       {dados && (
         <>
@@ -348,7 +314,7 @@ export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir,
                               <td>{dinheiro(l.centavos)}</td>
                               <td>{l.dre ? "Sim" : "Não"}</td>
                               <td className={l.motivo ? "text-amber-800" : "text-emerald-800"}>
-                                {l.motivo || "Conferido"}{l.motivo && l.desligado && " · Desligado"}
+                                {l.motivo || (l.detalhado ? "Detalhado pelo Mubi" : "Conferido")}{l.motivo && l.desligado && " · Desligado"}
                               </td>
                               <td>
                                 {l.competencia && l.competencia >= "2026-01" && l.competencia <= hoje.slice(0, 7)

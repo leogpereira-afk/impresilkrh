@@ -114,3 +114,7 @@ O dono confirmou no chat do RH “Sim, publicar a correção sem aplicar o lote�
 ## D-027 · 12/12/2026 · Vínculo para reservas na consulta financeira
 
 Ao revisar a D-025 no chat do RH, o dono confirmou “Só calcular com CLT explícito e sinalizar os demais como ‘A confirmar’”. A ficha sem vínculo identificado ou com classificações conflitantes fica a confirmar, com reserva estimada zero. Vínculos explícitos de outros tipos mantêm seu rótulo e não geram a estimativa CLT. A classificação não altera baixas, salários ou a rotina diária. Aplicação no formulário do colaborador, no Financeiro do RH e em `src/lib/contratoFolha.ts`. Mantidas D-005 e D-022 a D-026. Registro de Codex em [Revisão do Financeiro por pessoa](2026-12-12-revisao-pessoa.md).
+
+## D-028 · 12/12/2026 · Abertura automática do RH
+
+No chat do RH, o dono aprovou a revisão do Financeiro por pessoa e pediu que a abertura dispense a conferência manual. Confirmou “Sim, publicar a abertura automática após os testes”. O Painel e o Financeiro mostram a cobertura, a última leitura e os pagamentos registrados da equipe. Comparações aguardam bases completas. A consulta reconhece o detalhamento de uma conta genérica já paga, preservando valores, vínculos e registros. Exceções permanecem disponíveis na área de importação. A rotina diária às 5h de Brasília e as proteções das D-005 e D-022 a D-027 permanecem. Aplicação em `src/pages/Painel.tsx`, `src/pages/Custos.tsx` e nos componentes de consulta financeira. Registro de Codex em [Auditoria de sincronização](2026-12-12-auditoria-sincronizacao.md).
