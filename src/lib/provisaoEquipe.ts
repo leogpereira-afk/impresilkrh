@@ -23,6 +23,8 @@ export interface Pag {
   tipo: string;
   valor: number;
   colaboradorId?: string;
+  /** Derivado da ficha apenas para a consulta, nunca gravado na folha. */
+  reservaClt?: boolean;
   /** Estado do título no ERP (PAGO, ABERTO…). Ausente = legado, conta como pago. */
   statusErp?: string | null;
 }
@@ -32,7 +34,9 @@ export interface MesDaEquipe {
   pago: number;
   provisoes: number;
   estimado: number;
-  /** Base de encargo do mês (salário + adiantamento). */
+  /** Parcela já lançada de provisoes, exibida separadamente das estimativas. */
+  fgtsLancado: number;
+  /** Base de encargo do mês (salário + adiantamento CLT). */
   base: number;
   /** Quantas pessoas tiveram algum lançamento pago no mês. */
   pessoas: number;
@@ -66,7 +70,7 @@ const somaPagos = (ps: Pag[]) =>
 export function mesDaEquipe(pags: Pag[], comp: string): MesDaEquipe {
   const doMes = pags.filter((p) => p.competencia === comp && tituloPago(p.statusErp));
   const fgtsLancado = doMes.filter((p) => p.tipo === "FGTS").reduce((s, p) => s + (Number(p.valor) || 0), 0);
-  const enc = calcularEncargos(doMes, fgtsLancado);
+  const enc = calcularEncargos(doMes.filter(p => p.reservaClt), fgtsLancado);
   const pago = somaPagos(doMes);
   const emAberto = somaPagos(pags.filter((p) => p.competencia === comp && !tituloCancelado(p.statusErp) && tituloEmAberto(p.statusErp)));
   return {
@@ -74,6 +78,7 @@ export function mesDaEquipe(pags: Pag[], comp: string): MesDaEquipe {
     pago,
     provisoes: enc.total,
     estimado: pago + enc.total,
+    fgtsLancado,
     base: enc.bruto,
     pessoas: new Set(doMes.map((p) => p.colaboradorId).filter(Boolean)).size,
     emAberto,
@@ -130,7 +135,7 @@ export function porPessoaNoMes(pags: Pag[], comp: string): PessoaNoMes[] {
     .map((colaboradorId) => {
       const dela = doMes.filter((p) => p.colaboradorId === colaboradorId);
       const fgtsLancado = dela.filter((p) => p.tipo === "FGTS").reduce((s, p) => s + (Number(p.valor) || 0), 0);
-      const enc = calcularEncargos(dela, fgtsLancado);
+      const enc = calcularEncargos(dela.filter(p => p.reservaClt), fgtsLancado);
       const pago = somaPagos(dela);
       return { colaboradorId, pago, provisoes: enc.total, estimado: pago + enc.total };
     })
@@ -143,6 +148,6 @@ export function pesoDaPessoa(pags: Pag[], comp: string, colaboradorId: string): 
   if (!(mes.estimado > 0)) return null;
   const dela = pags.filter((p) => p.competencia === comp && p.colaboradorId === colaboradorId && tituloPago(p.statusErp));
   const fgtsLancado = dela.filter((p) => p.tipo === "FGTS").reduce((s, p) => s + (Number(p.valor) || 0), 0);
-  const enc = calcularEncargos(dela, fgtsLancado);
+  const enc = calcularEncargos(dela.filter(p => p.reservaClt), fgtsLancado);
   return (somaPagos(dela) + enc.total) / mes.estimado;
 }

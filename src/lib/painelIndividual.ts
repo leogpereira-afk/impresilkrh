@@ -1,3 +1,4 @@
+import type { TipoContrato } from "./contratoFolha";
 import type { Pagamento } from "@/data/types";
 import { ehDoMubi, idMubiDe } from "./custos";
 import { pagoNaFolha } from "./folhaDiariaCobertura";
@@ -62,55 +63,71 @@ export function intervaloDoMes(mes: string, base: Base) {
   return { inicio, fim };
 }
 
-export function lerPessoa(pagamentos: Pagamento[], id: string, base: Base, hoje: string) {
-  const vistos = new Set<string>(), repetidos = new Set<string>();
-  const chave = (p: Pagamento) => {
-    const titulo = idMubiDe(p);
-    return titulo ? "erp:" + titulo : "rh:" + p.id;
-  };
-  for (const p of pagamentos) {
-    if (tituloCancelado(p.statusErp)) continue;
+const chave = (p: Pagamento) => {
+  const titulo = idMubiDe(p)?.trim();
+  return titulo ? "erp:" + titulo : "rh:" + p.id;
+};
+
+function examinar(p: Pagamento, base: Base, hoje: string) {
+  const baixa = dataValida(p.pagoEm ?? "") ? p.pagoEm! : "";
+  const mes = base === "baixa" && baixa ? baixa.slice(0, 7) : p.competencia;
+  let razao: string | undefined;
+  if (!Number.isFinite(p.valor)) razao = "Valor inválido";
+  else if (["Arrendamento", "Retirada"].includes(p.tipo)) razao = "Despesa societária";
+  else if (!pagoNaFolha(p) || (ehDoMubi(p) && !p.statusErp?.trim()) || baixa > hoje || (!baixa && p.pagoEm))
+    razao = "Baixa a confirmar";
+  else if (base === "baixa" && !baixa) razao = "Sem data de baixa";
+  else if (!mesValido(mes)) razao = "Sem competência";
+  return { mes, baixa, razao };
+}
+
+// A seleção é só para leitura. Uma cópia em aberto ou com valor inválido
+// não pode ocupar o lugar da baixa. Entre baixas da mesma pessoa preferimos
+// o id original do ERP, depois o id estável do RH, sem depender da paginação.
+function escolherTitulos(pagamentos: Pagamento[], base: Base, hoje: string) {
+  const escolhidos = new Map<string, number>();
+  const conflitos = new Set<string>();
+  const prioridade = (p: Pagamento) => (p.id === "mubi-" + idMubiDe(p) ? "0" : "1") + p.id;
+  for (const [i, p] of pagamentos.entries()) {
+    if (!p.colaboradorId || tituloCancelado(p.statusErp) || examinar(p, base, hoje).razao) continue;
     const k = chave(p);
-    if (vistos.has(k)) repetidos.add(k);
-    vistos.add(k);
+    const j = escolhidos.get(k);
+    if (j === undefined) escolhidos.set(k, i);
+    else if (pagamentos[j].colaboradorId !== p.colaboradorId) conflitos.add(k);
+    else if (prioridade(p) < prioridade(pagamentos[j])) escolhidos.set(k, i);
   }
-  const itens: Item[] = [], excluidos: Exclusao[] = [];
-  for (const p of pagamentos) {
+  return { escolhidos, conflitos };
+}
+
+// Mantém as pendências sem baixa disponíveis para os outros avisos do mês.
+// Prévia, auditoria e edição continuam recebendo a coleção original.
+export function semCopiasDeBaixas(pagamentos: Pagamento[], hoje: string) {
+  const { escolhidos, conflitos } = escolherTitulos(pagamentos, "competencia", hoje);
+  return pagamentos.filter((p, i) => {
+    const k = chave(p);
+    return !conflitos.has(k) && (!escolhidos.has(k) || escolhidos.get(k) === i);
+  });
+}
+
+export function lerPessoa(pagamentos: Pagamento[], id: string, base: Base, hoje: string) {
+  const { escolhidos, conflitos } = escolherTitulos(pagamentos, base, hoje);
+  const itens: Item[] = [], excluidos: Exclusao[] = [], copias: string[] = [];
+  for (const [i, p] of pagamentos.entries()) {
     if (!id || p.colaboradorId !== id || tituloCancelado(p.statusErp)) continue;
-    const baixa = dataValida(p.pagoEm ?? "") ? p.pagoEm! : "";
-    // Sem baixa não se usa o vencimento como substituto. A competência
-    // apenas localiza a pendência e serve de base ao demonstrativo do RH.
-    const mes = base === "baixa" && baixa ? baixa.slice(0, 7) : p.competencia;
-    const reter = (razao: string) => excluidos.push({ mes, razao });
-    if (repetidos.has(chave(p))) {
-      reter("Título repetido");
-      continue;
+    const { mes, baixa, razao } = examinar(p, base, hoje);
+    const k = chave(p);
+    const j = escolhidos.get(k);
+    if (conflitos.has(k)) excluidos.push({ mes, razao: "Título repetido" });
+    else if (j !== undefined && j !== i && pagamentos[j].colaboradorId === id)
+      copias.push(examinar(pagamentos[j], base, hoje).mes);
+    else if (razao) excluidos.push({ mes, razao });
+    else {
+      const dia = base === "baixa" ? baixa : p.dataPagamento;
+      itens.push({ p, mes, dia, grupo: grupoDoItem(p.tipo), centavos: Math.round(p.valor * 100) });
     }
-    if (!Number.isFinite(p.valor)) {
-      reter("Valor inválido");
-      continue;
-    }
-    if (["Arrendamento", "Retirada"].includes(p.tipo)) {
-      reter("Despesa societária");
-      continue;
-    }
-    if (!pagoNaFolha(p) || (ehDoMubi(p) && !p.statusErp?.trim()) || baixa > hoje || (!baixa && p.pagoEm)) {
-      reter("Baixa a confirmar");
-      continue;
-    }
-    if (base === "baixa" && !baixa) {
-      reter("Sem data de baixa");
-      continue;
-    }
-    if (!mesValido(mes)) {
-      reter("Sem competência");
-      continue;
-    }
-    const dia = base === "baixa" ? baixa : p.dataPagamento;
-    itens.push({ p, mes, dia, grupo: grupoDoItem(p.tipo), centavos: Math.round(p.valor * 100) });
   }
   itens.sort((a, b) => a.mes.localeCompare(b.mes) || (a.dia || "").localeCompare(b.dia || ""));
-  return { itens, excluidos };
+  return { itens, excluidos, copias };
 }
 export const soma = (itens: Item[]) => itens.reduce((s, l) => s + l.centavos, 0);
 export function resumo(itens: Item[]) {
@@ -164,6 +181,7 @@ export function indicadores(
   intervalo: Periodo,
   base: Base,
   hoje: string,
+  contrato: TipoContrato = "A confirmar",
 ) {
   const meses = listarMeses(intervalo);
   const porMes = new Map<string, Item[]>();
@@ -195,11 +213,11 @@ export function indicadores(
   const ano = intervalo.fim.slice(0, 4);
   const anuais = fonte.itens.filter((l) => l.mes.startsWith(ano + "-") && ganhos.includes(l.grupo));
   const comDados = meses.filter((m) => ler(m).some((l) => ganhos.includes(l.grupo)));
-  const semEncargos = comDados.filter((m) => !ler(m).some((l) => l.grupo === "impostos"));
+  const semEncargos = contrato === "CLT" ? comDados.filter((m) => !ler(m).some((l) => l.grupo === "impostos")) : [];
   const custoComparavel = !!anterior && !semEncargos.length &&
     anteriores.every((m) => ler(m).some((l) => l.grupo === "impostos"));
   const totais = resumo(itens);
-  const provisoes = calcularEncargos(itens.map((i) => i.p));
+  const provisoes = calcularEncargos(contrato === "CLT" ? itens.map((i) => i.p) : []);
   return {
     meses,
     itens,
@@ -217,6 +235,8 @@ export function indicadores(
     comDados,
     media: comDados.length ? totais.recebido / comDados.length : null,
     provisoes,
+    custoComReservas: totais.custo + Math.round(provisoes.total * 100),
+    duplicatas: fonte.copias.filter(m => meses.includes(m)).length,
     parcial: completos.length !== meses.length,
   };
 }

@@ -205,6 +205,10 @@ async function chamar(action: string, payload: Record<string, unknown> = {}): Pr
     if (contexto !== contextoDoUsuario()) throw new SessaoAlterada("A sessão mudou.");
     if (!res.ok || data?.ok === false || data?.erro || data?.error) throw new ErroHttp(res.ok ? 422 : res.status, data?.erro || data?.error || "O servidor recusou a operação.");
     return data;
+  } catch (erro) {
+    if (controle.signal.aborted && (action === "list" || action === "rev"))
+      throw new DOMException("Tempo esgotado na consulta da nuvem.", "TimeoutError");
+    throw erro;
   } finally { clearTimeout(timer); }
 }
 const eRede = (e: unknown) => e instanceof TypeError || (e instanceof Error && e.name === "AbortError");
@@ -401,6 +405,44 @@ function zerarRev() { if (temWindow) { try { removerLocal(K_REV); } catch { /* i
  */
 export function rebaixarTudo(): void { epocaDados++; zerarRev(); if (temWindow) void pull(); }
 
+// O envio da fila e a leitura de cadastros também mudam statusSync.
+// Só a leitura geral confirmada pode declarar que a folha está vazia.
+export type LeituraFinanceira = {
+  estado: "inicial" | "lendo" | "pronta" | "erro";
+  motivo?: string;
+  semCopia?: boolean;
+};
+const inicial: LeituraFinanceira = { estado: "inicial" };
+let financeiro: { contexto: string; leitura: LeituraFinanceira } | null = null;
+export function leituraFinanceira(): LeituraFinanceira {
+  return financeiro?.contexto === contextoDoUsuario() ? financeiro.leitura : inicial;
+}
+function informarFinanceiro(leitura: LeituraFinanceira) {
+  financeiro = { contexto: contextoDoUsuario(), leitura };
+  ouvintes.forEach(cb => cb());
+}
+function falhaFinanceira(erro: unknown, local = false): string {
+  if (erro && typeof erro === "object" && "name" in erro && (erro.name === "AbortError" || erro.name === "TimeoutError"))
+    return "O tempo de espera da nuvem se esgotou. Confira a conexão e tente novamente.";
+  if (erro instanceof ErroHttp) return [401, 403].includes(erro.status)
+    ? "A nuvem não autorizou a leitura. Confira sua sessão e seu perfil."
+    : `A nuvem recusou a consulta (HTTP ${erro.status}).`;
+  if (local) return "O navegador não confirmou a gravação local. Confira o aviso de salvamento e o espaço disponível.";
+  if (eRede(erro)) return "A conexão com a nuvem foi interrompida. Confira sua internet.";
+  return "A resposta da nuvem veio incompleta. Os dados anteriores foram preservados.";
+}
+export function tentarSincronizarFinanceiro(): void {
+  if (!obterSessao()) return;
+  if (!syncHabilitado()) {
+    informarFinanceiro({ estado: "erro", motivo: lerCfg().desligado
+      ? "A sincronização está desativada neste aparelho. Ative-a em Nuvem."
+      : !MODO_JWT ? "A conexão com a nuvem não está configurada." : "A sessão da nuvem ainda não foi confirmada. Confira o acesso ao RH." });
+    return;
+  }
+  // Um novo pull lê a nuvem sem descartar alterações, conflitos ou cópias locais.
+  void pull();
+}
+
 const leituras = {
   geral: { puxando: false, repetir: false },
   cadastros: { puxando: false, repetir: false },
@@ -413,7 +455,17 @@ export async function pull(somenteCadastros = false): Promise<void> {
   if (contextoPedido !== contextoDoUsuario()) return;
   if (!syncHabilitado()) return;
   if (leitura.puxando) { leitura.repetir = true; return; }
-  if (temWindow && !navigator.onLine) { setStatus("offline"); return; }
+  const geral = !somenteCadastros && !!obterSessao();
+  const anterior = leituraFinanceira();
+  const semPagamentos = geral && !obter("pagamentos").length;
+  const semPlano = geral && !obter("planoContas").length;
+  const semCopia = geral && (anterior.semCopia || (semPagamentos && semPlano));
+  if (temWindow && !navigator.onLine) {
+    if (geral) informarFinanceiro({ estado: "erro", semCopia, motivo: "Sem conexão com a internet. Reconecte este aparelho." });
+    setStatus("offline");
+    return;
+  }
+  if (geral && anterior.estado !== "pronta") informarFinanceiro({ estado: "lendo", semCopia });
   setStatus("syncing");
   let epocaInicio = epocaDados;
   const contextoInicio = contextoDoUsuario();
@@ -423,7 +475,16 @@ export async function pull(somenteCadastros = false): Promise<void> {
   // digitar nada. Agora, deslogado, ele traz só `usuarios` — o mínimo para
   // conferir a senha num computador novo (e lá só existe o hash, não a senha).
   const restrito = !obterSessao();
-  const conhecida = lerRev();
+  // Um marcador de revisão sozinho não prova que um navegador novo
+  // recebeu as duas coleções. Na primeira leitura vazia, exija a lista.
+  const conhecida: RevGravada = geral && (anterior.estado === "erro" || ((semPagamentos || semPlano) && anterior.estado !== "pronta"))
+    ? { rev: null, porColecao: {} } : lerRev();
+  const informar = (motivo?: string) => {
+    if (!motivo && anterior.estado === "pronta") return;
+    if (geral && contextoInicio === contextoDoUsuario() && epocaInicio === epocaDados) {
+      informarFinanceiro(motivo ? { estado: "erro", motivo, semCopia } : { estado: "pronta" });
+    }
+  };
   try {
     // Libera o espaço legado somente depois de guardar e conferir a cópia.
     // Sem isso, manter o retrato antigo e o novo podia estourar a cota do navegador.
@@ -440,7 +501,7 @@ export async function pull(somenteCadastros = false): Promise<void> {
         revAtual = r?.rev ?? null;
         revPorColecao = r?.porColecao ?? null;
       } catch (e) { if (e instanceof SessaoAlterada) throw e; revAtual = null; }
-      if (revAtual !== null && conhecida.rev !== null && revAtual === conhecida.rev) { marcarErro("leitura"); recalcStatus(); return; }
+      if (revAtual !== null && conhecida.rev !== null && revAtual === conhecida.rev) { informar(); marcarErro("leitura"); recalcStatus(); return; }
       // Baixa SÓ as coleções cujo contador mudou. Antes qualquer alteração —
       // até um log de acesso — obrigava a rebaixar a base inteira.
       if (revPorColecao && conhecida.rev !== null) {
@@ -448,6 +509,7 @@ export async function pull(somenteCadastros = false): Promise<void> {
         if (pedir.length === 0) {
           // Nada de dados mudou (só o contador geral): apenas anota e sai.
           gravarRev({ rev: revAtual, porColecao: { ...conhecida.porColecao, ...revPorColecao } });
+          informar();
           marcarErro("leitura");
           recalcStatus();
           return;
@@ -468,7 +530,11 @@ export async function pull(somenteCadastros = false): Promise<void> {
       paginasVistas.add(cursor);
       const resp = await chamar("list", { ...(usaKeyset ? { after } : { offset }), ...(pedir ? { colecoes: pedir } : {}) });
       if (!Array.isArray(resp.registros)) throw new Error("Resposta incompleta. Os dados anteriores foram preservados.");
-      for (const env of resp.registros as Envelope[]) if (env?.registro?.id) remoto.set(`${env.colecao}::${env.registro.id}`, env);
+      for (const env of resp.registros as Envelope[]) {
+        if (!env?.registro?.id && (env?.colecao === "pagamentos" || env?.colecao === "planoContas"))
+          throw new Error("A nuvem devolveu um registro financeiro sem identificação.");
+        if (env?.registro?.id) remoto.set(`${env.colecao}::${env.registro.id}`, env);
+      }
       if ("nextAfter" in resp) {
         if (resp.nextAfter == null) break; // keyset terminou
         after = String(resp.nextAfter);
@@ -548,17 +614,29 @@ export async function pull(somenteCadastros = false): Promise<void> {
       for (const n of aplicadas) if (revPorColecao?.[n] != null) marcos[n] = revPorColecao[n];
       const completo = (pedir ?? NOMES_COLECOES).every(n => aplicadas.has(n));
       gravarRev({ rev: completo ? revAtual : null, porColecao: marcos });
-      if (!await confirmarArmazem()) throw new Error("Não foi possível confirmar a atualização neste aparelho.");
+      if (!await confirmarArmazem()) {
+        informar(falhaFinanceira(null, true));
+        throw new Error("Não foi possível confirmar a atualização neste aparelho.");
+      }
+      const falta = ["pagamentos", "planoContas"].some(n => (!pedir || pedir.includes(n)) && !aplicadas.has(n));
+      informar(falta || falhaAplicacao ? falhaFinanceira(falhaAplicacao, true) : undefined);
     }
     marcarErro("leitura", falhaAplicacao, etapaFalha);
     recalcStatus();
   } catch (e) {
     // pull roda em segundo plano (ao abrir, online, a cada minuto): nunca propaga
     // a exceção — apenas reflete no status. Erro de rede → offline; HTTP → erro.
-    if (!(e instanceof SessaoAlterada)) { marcarErro("leitura", e); recalcStatus(); }
+    if (!(e instanceof SessaoAlterada)) {
+      if (leituraFinanceira().estado !== "erro") informar(falhaFinanceira(e));
+      marcarErro("leitura", e); recalcStatus();
+    }
   } finally {
     leitura.puxando = false;
     recalcStatus();
+    // Outra operação pode invalidar o retrato durante a leitura. Não
+    // deixar uma sessão ativa presa na tela de carregamento.
+    if (geral && epocaInicio !== epocaDados && contextoInicio === contextoDoUsuario() &&
+        leituraFinanceira().estado === "lendo") leitura.repetir = true;
     if (leitura.repetir) { leitura.repetir = false; void pull(somenteCadastros); }
   }
 }
@@ -988,8 +1066,8 @@ if (temWindow) {
   window.addEventListener("offline", () => recalcStatus());
   // Logou → baixa a base completa. Zera a revisão memorizada, senão o pull
   // restrito de antes do login faria o app achar que já está em dia.
-  window.addEventListener("impresilk:autenticado", () => { epocaDados++; zerarRev(); recalcStatus(); ciclo(); void puxarConfig(); });
-  window.addEventListener("impresilk:sessao-encerrada", () => { epocaDados++; if (cfgTimer) clearTimeout(cfgTimer); recalcStatus(); });
+  window.addEventListener("impresilk:autenticado", () => { epocaDados++; financeiro = null; zerarRev(); recalcStatus(); ciclo(); void puxarConfig(); if (!financeiro) ouvintes.forEach(cb => cb()); });
+  window.addEventListener("impresilk:sessao-encerrada", () => { epocaDados++; financeiro = null; if (cfgTimer) clearTimeout(cfgTimer); recalcStatus(); ouvintes.forEach(cb => cb()); });
   window.addEventListener("focus", () => { if (ativo()) void pull(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") ciclo(); });
   // Poll leve só com a aba visível (≈ a cada 20s) — sensação de tempo real sem gastar créditos à toa.

@@ -4,7 +4,7 @@ import { AdicionaisAno } from "@/components/custos/AdicionaisAno";
 import { ConferenciaAno } from "@/components/custos/conferencia-ano";
 import { competenciasDoAno } from "@/lib/conferenciaSincronizacao";
 import { respostaDoHistorico } from "@/lib/historicoMubiPrevia";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import {
   Wallet,
@@ -60,6 +60,8 @@ import { ehSocio } from "@/lib/societario";
 import { faltasDoMes, pagosForaDoQuadro, quadroDoMes, quantosNoQuadro } from "@/lib/quadroNoMes";
 import { emAndamento, motivosDaConsulta, situacaoDiaria, useFolhaDiaria } from "@/lib/folhaDiaria";
 import { obterSessao, useSessao } from "@/lib/session";
+import { contratoDaFicha } from "@/lib/contratoFolha";
+import { mesValido, semCopiasDeBaixas } from "@/lib/painelIndividual";
 import { calcularEncargos, separarRecebido, PREFIXO_FUNCIONARIOS } from "@/lib/encargos";
 import { podeGerir, ehMaster } from "@/lib/rbac";
 import { formatBRL, formatDate } from "@/lib/format";
@@ -92,7 +94,7 @@ import {
 import { lerPlanilha } from "@/lib/xlsx-lite";
 import { CARDS_CONFIDENCIAIS } from "@/data/classificacaoContas";
 import { buscarPlanoCompleto, compararPlano, competenciaEhDoContador, mesclarPlano, montarPlanoDoErp, type ComparacaoPlano, type ContaMubi, puxadaPerdeuAFolha } from "@/lib/mubiPlano";
-import { enviarColecao, apagarRegistrosNuvem, enviarConfigNuvem } from "@/lib/sync";
+import { enviarColecao, apagarRegistrosNuvem, enviarConfigNuvem, assinarSync, leituraFinanceira, tentarSincronizarFinanceiro } from "@/lib/sync";
 import { avisoCorrecao, corrigirFolha, type CorrecaoFolha } from "@/lib/correcaoFolha";
 import { emLote, registrarAcaoManual } from "@/lib/auditoria";
 import { idDaPessoa, idPessoa } from "@/lib/identidade";
@@ -129,6 +131,11 @@ const ABAS = ["custos", "global", "adicionais", "encargos", "societarias", "rela
 
 export default function Custos() {
   const sessao = useSessao();
+  const leitura = useSyncExternalStore(assinarSync, leituraFinanceira, leituraFinanceira);
+  useEffect(() => {
+    if (podeGerir(sessao) && leitura.estado === "inicial" && leituraFinanceira().estado === "inicial")
+      tentarSincronizarFinanceiro();
+  }, [sessao, leitura.estado]);
   const d = useDominio();
   const toast = useToast();
   const drillBase = useDrill();
@@ -177,13 +184,15 @@ export default function Custos() {
     }
   };
   // A prévia e o desfazer continuam usando a coleção original.
-  const baixas = useMemo(() => (pagamentos as Pagamento[]).filter(pagoNaFolha), [pagamentos]);
+  const hojeFolha = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const semCopias = useMemo(() => semCopiasDeBaixas(pagamentos as Pagamento[], hojeFolha), [pagamentos, hojeFolha]);
+  const baixas = useMemo(() => semCopias.filter(pagoNaFolha), [semCopias]);
 
   // ---------- Estado (hooks SEMPRE antes de qualquer return) ----------
   // Meses do plano de contas MAIS os meses que têm folha: o plano é planilha do
   // contador e chega depois, então o mês corrente (e todo mês ainda não fechado
   // por ele) ficava fora do seletor com a folha já lançada dentro.
-  const competencias = useMemo(() => competenciasComDados(planoContas, pagamentos), [planoContas, pagamentos]);
+  const competencias = useMemo(() => competenciasComDados(planoContas, pagamentos).filter(mesValido), [planoContas, pagamentos]);
   const ultimaComp = competencias[competencias.length - 1] ?? "";
   // Abre no mês MAIS RECENTE com dado (pedido do Léo, 07/09/2026). Antes abria
   // no último mês fechado pelo contador, com medo de mostrar rateio e Custo
@@ -741,7 +750,7 @@ export default function Custos() {
   // abertura, respeitando o intervalo de 6 horas para a mesma competência.
   const jaBuscouRef = useRef(false);
   useEffect(() => {
-    if (aba === "adicionais" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
+    if (leitura.estado !== "pronta" || aba === "adicionais" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
     if (diaria.some(m => m.competencia === compAtiva && m.estado !== "falha")) {
       jaBuscouRef.current = true;
       return;
@@ -758,7 +767,7 @@ export default function Custos() {
     setCompMubi(compAtiva);
     void buscarDoMubi(compAtiva, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compAtiva, sessao, diaria, aba]);
+  }, [compAtiva, sessao, diaria, aba, leitura.estado]);
 
   // PLANO DE CONTAS SOZINHO (pedido do Léo, 07/09/2026: "se resolve na
   // sincronização automática"). Ao abrir um mês que tem folha e não tem plano
@@ -768,7 +777,7 @@ export default function Custos() {
   // uma tentativa por mês a cada 6 horas; falha fica quieta e espera.
   const planoAutoRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (aba === "adicionais" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
+    if (leitura.estado !== "pronta" || aba === "adicionais" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
     if (planoAutoRef.current.has(compAtiva)) return;
     const temFolha = (pagamentos as Pagamento[]).some((p) => p.competencia === compAtiva);
     const temPlano = (planoContas as ContaPlano[]).some((p) => p.competencia === compAtiva);
@@ -778,7 +787,7 @@ export default function Custos() {
     planoAutoRef.current.add(compAtiva);
     void puxarPlanoDoErpEmSilencio(compAtiva);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compAtiva, sessao, pagamentos, planoContas, aba]);
+  }, [compAtiva, sessao, pagamentos, planoContas, aba, leitura.estado]);
 
   // Vincula um nome do ERP a um colaborador e REFAZ a prévia na hora, com o
   // pagamento já no lugar certo. O vínculo fica guardado (e sobe para a nuvem):
@@ -1149,11 +1158,19 @@ export default function Custos() {
     const socios = new Set(d.colaboradores.filter((c: Colaborador) => ehSocio(c)).map((c: Colaborador) => c.id));
     return (p: Pagamento) => socios.has(p.colaboradorId);
   }, [d.colaboradores]);
+  const desligados = useMemo(() => new Set(d.colaboradores.filter(c =>
+    c.statusId === "inativo" || (c.dataDesligamento && c.dataDesligamento <= hojeFolha)).map(c => c.id)),
+    [d.colaboradores, hojeFolha]);
   const historicoEquipe = useMemo(() => {
     const ids = new Set(d.colaboradores.filter((c: Colaborador) => !ehSocio(c)).map((c: Colaborador) => c.id));
     return (pagamentos as Pagamento[]).filter(p => ids.has(p.colaboradorId));
   }, [d.colaboradores, pagamentos]);
-  const pagamentosDaEquipe = useMemo(() => (pagamentos as Pagamento[]).filter((p) => !ehDeSocio(p) && !baixaIndefinida(p)), [pagamentos, ehDeSocio]);
+  const fichasClt = useMemo(() => d.colaboradores.filter(c =>
+    !ehSocio(c) && contratoDaFicha(c, d.nomeStatus(c.statusId)) === "CLT"), [d]);
+  const idsClt = useMemo(() => new Set(fichasClt.map(c => c.id)), [fichasClt]);
+  const pagamentosDaEquipe = useMemo(() => semCopias.filter(p => !ehDeSocio(p) && !baixaIndefinida(p))
+    .map(p => ({ ...p, reservaClt: idsClt.has(p.colaboradorId) })), [semCopias, ehDeSocio, idsClt]);
+  const pagamentosClt = useMemo(() => pagamentosDaEquipe.filter(p => p.reservaClt), [pagamentosDaEquipe]);
   const pagsDoMes = useMemo(() => pagamentosDaEquipe.filter((p: Pagamento) => p.competencia === compAtiva && tituloPago(p.statusErp)), [pagamentosDaEquipe, compAtiva]);
   const pagsSocietariosDoMes = useMemo(
     () => (pagamentos as Pagamento[]).filter((p) => p.competencia === compAtiva && ehDeSocio(p)),
@@ -1228,7 +1245,7 @@ export default function Custos() {
     [pagsDoMes],
   );
   const fgtsLancadoMes = useMemo(() => pagsDoMes.filter((p) => p.tipo === "FGTS").reduce((s, p) => s + p.valor, 0), [pagsDoMes]);
-  const provisoesMes = useMemo(() => calcularEncargos(pagsDoMes, fgtsLancadoMes), [pagsDoMes, fgtsLancadoMes]);
+  const provisoesMes = useMemo(() => calcularEncargos(pagsDoMes.filter(p => p.reservaClt), fgtsLancadoMes), [pagsDoMes, fgtsLancadoMes]);
   // O total da equipe no mês + a reserva mensal (lib/provisaoEquipe, com testes).
   // A régua é a MESMA do resumo do mês logo abaixo: se divergissem, o topo da
   // aba individual e a aba global diriam números diferentes do mesmo mês.
@@ -1238,8 +1255,8 @@ export default function Custos() {
   // NÃO usa conferirCompetencia: aquilo é diagnóstico por pessoa, e uma pessoa
   // com adiantamento sem salário (rotina) derrubava o mês inteiro.
   const quadroDoMesDe = useCallback(
-    (c: string) => quantosNoQuadro(d.colaboradores, c, pagamentos as Pagamento[]),
-    [d.colaboradores, pagamentos],
+    (c: string) => quantosNoQuadro(fichasClt, c, pagamentosClt),
+    [fichasClt, pagamentosClt],
   );
   const pesoDoColab = useMemo(
     () => (colabId ? pesoDaPessoa(pagamentosDaEquipe, compAtiva, colabId) : null),
@@ -1344,13 +1361,10 @@ export default function Custos() {
   // Bruto = base dos encargos (Salário + Adiantamento), independente do toggle de
   // adiantamento. Faxina/extras entram no total pago, mas não nesta base.
   // Regras de encargo vivem em lib/encargos.ts (com testes) — aqui só o uso.
-  const enc = useMemo(() => calcularEncargos(linhasColab, fgtsLancado), [linhasColab, fgtsLancado]);
+  const clt = idsClt.has(colabId);
+  const enc = useMemo(() => calcularEncargos(clt ? linhasColab : [], fgtsLancado), [clt, linhasColab, fgtsLancado]);
   const { bruto, fgts, decimoTerceiro: prov13, ferias: provFerias, total: encargos } = enc;
-  // Reconciliação do mês: quanto do que a pessoa recebeu está na base de encargo
-  // e quanto está fora (faxina, empreita, comissão, extras). Sai de `linhasColab`
-  // e NÃO do toggle "Só Salário" de propósito — tem de fechar com o `bruto`, que
-  // também ignora o toggle; se um lado obedecesse e o outro não, a conta não
-  // fecharia na tela e ninguém saberia por quê.
+  // O recebido sempre inclui adiantamento, mesmo sem uma reserva CLT.
   const recebido = useMemo(() => separarRecebido(linhasColab, TIPOS_ENCARGO), [linhasColab]);
   const custoReal = custoPago + encargos;
   const custoTotalColab = comEncargos ? custoReal : custoPago;
@@ -1358,8 +1372,8 @@ export default function Custos() {
 
   // ---------- Seção 1b: histórico do colaborador (mês a mês) + acumulado ----------
   const historicoColab = useMemo(
-    () => historicoRecebido(pagamentos as Pagamento[], colabId).map(x => ({ ...x, nome: compLabel(x.competencia) })),
-    [pagamentos, colabId],
+    () => historicoRecebido(semCopias, colabId).map(x => ({ ...x, nome: compLabel(x.competencia) })),
+    [semCopias, colabId],
   );
 
   // ---------- Seção 2: custos coletivos (rateio) ----------
@@ -1561,6 +1575,30 @@ export default function Custos() {
   }
 
   const semPlano = competencias.length === 0;
+  const semRegistros = !pagamentos.length && !planoContas.length;
+  const tituloVazio = semRegistros ? "Nenhuma competência com dados" : "Há registros sem competência válida";
+  const textoVazio = semRegistros
+    ? "Traga a folha do Mubisys ou o plano de contas do contador na aba Importação e conferência."
+    : "Confira as datas dos pagamentos e do plano de contas em Importação e conferência.";
+  const aguardando = leitura.estado === "inicial" || leitura.estado === "lendo";
+  const avisoLeitura = leitura.estado === "erro" ? (
+    <div role="alert" className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+      <div><strong>Não foi possível sincronizar os dados do RH.</strong>
+        <p>{leitura.motivo}</p>
+        {!semPlano && !leitura.semCopia && <p>Mostrando a cópia deste aparelho. Os valores podem estar desatualizados.</p>}
+      </div>
+      <button type="button" className="btn-outline" onClick={tentarSincronizarFinanceiro}>
+        <RefreshCw className="h-4 w-4" /> Tentar sincronizar novamente
+      </button>
+    </div>
+  ) : aguardando ? (
+    <div role="status" className="my-4 flex items-center gap-3 rounded-xl border border-slate-200 p-5 text-sm font-medium">
+      <RefreshCw className="h-5 w-5 animate-spin text-brand" /> Sincronizando dados do RH...
+    </div>
+  ) : null;
+  if ((semPlano || leitura.semCopia) && avisoLeitura) {
+    return <div><PageHeader title="Financeiro do RH" description="Pagamentos e plano de contas" />{avisoLeitura}</div>;
+  }
   // A análise individual tem período próprio. O seletor da folha se mantém
   // junto ao demonstrativo mensal e segue compartilhado com as outras abas.
   const faixaCompetencia = (
@@ -1664,6 +1702,7 @@ export default function Custos() {
         description="Quanto custa cada colaborador e a equipe — folha real, rateio e encargos, mês a mês."
       />
 
+      {avisoLeitura}
       {aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
 
       <div aria-live="polite" className="mb-3">
@@ -1701,6 +1740,7 @@ export default function Custos() {
             </div>}
       </div>
       <Tabs
+        navegacao="quebrar"
         ativa={aba}
         aoMudar={setAba}
         abas={[
@@ -1710,8 +1750,8 @@ export default function Custos() {
             icon: <Layers className="h-4 w-4" />,
             conteudo: semPlano ? (
               <EmptyState
-                title="Nenhuma competência com dados"
-                description="Traga a folha do Mubisys ou o plano de contas do contador na aba Importação e conferência."
+                title={tituloVazio}
+                description={textoVazio}
                 icon={<Layers className="h-10 w-10" />}
                 acao={<button type="button" className="btn-outline" onClick={() => setAba("sync")}><RefreshCw className="h-4 w-4" /> Conferir importações</button>}
               />
@@ -1755,10 +1795,10 @@ export default function Custos() {
                       />
                       <StatCard
                         label="Provisões estimadas"
-                        value={formatBRL(provisoesMes.total)}
+                        value={formatBRL(provisoesMes.total - fgtsLancadoMes)}
                         accent="blue"
                         icon={<ShieldCheck className="h-4 w-4" />}
-                        hint={`FGTS 8% + 13º + férias sobre ${formatBRL(provisoesMes.bruto)} (salário + adiantamento)`}
+                        hint={`FGTS 8% + 13º + férias sobre ${formatBRL(provisoesMes.bruto)} (salário + adiantamento apenas de CLT)`}
                         title="Estimativa. Hora extra, comissão, diária e demais verbas não entram nesta base — decisão de 07/2026."
                       />
                       <StatCard
@@ -1766,7 +1806,7 @@ export default function Custos() {
                         value={formatBRL(pagoMes + provisoesMes.total)}
                         accent="gold"
                         icon={<Coins className="h-4 w-4" />}
-                        hint="Pago + provisões. Não é o custo patronal completo."
+                        hint={fgtsLancadoMes ? `Pago + reservas CLT + ${formatBRL(fgtsLancadoMes)} de FGTS lançado` : "Pago + reservas CLT"}
                       />
                       <StatCard
                         label={variacao.compAnterior ? `Contra ${compLabel(variacao.compAnterior)}` : "Contra o mês anterior"}
@@ -2282,7 +2322,11 @@ export default function Custos() {
             id: "adicionais",
             label: "Adicionais do ano",
             icon: <Coins className="h-4 w-4" />,
-            conteudo: <AdicionaisAno pagamentos={historicoEquipe} hoje={new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })} ocupado={buscandoMubi}
+            conteudo: <AdicionaisAno pagamentos={historicoEquipe} desligados={desligados} hoje={hojeFolha} ocupado={buscandoMubi || salvandoLote}
+              previaDosMeses={meses => {
+                setAba("sync");
+                void buscarHistorico(meses);
+              }}
               conferir={mes => {
                 if (competencias.includes(mes) || diaria?.some(m => m.competencia === mes)) setComp(mes);
                 setCompMubi(mes);
@@ -2296,8 +2340,8 @@ export default function Custos() {
             icon: <Coins className="h-4 w-4" />,
             conteudo: semPlano ? (
               <EmptyState
-                title="Nenhuma competência com dados"
-                description="Traga a folha do Mubisys ou o plano de contas do contador na aba Importação e conferência."
+                title={tituloVazio}
+                description={textoVazio}
                 icon={<Wallet className="h-10 w-10" />}
                 acao={<button type="button" className="btn-outline" onClick={() => setAba("sync")}><RefreshCw className="h-4 w-4" /> Conferir importações</button>}
               />
@@ -2441,8 +2485,8 @@ export default function Custos() {
                           value={formatBRL(custoReal)}
                           accent="brand"
                           icon={<Wallet className="h-4 w-4" />}
-                          hint="Pago + FGTS 8%, 13º e férias sobre salário + adiantamento"
-                          title="Estimativa: soma ao pago as provisões de FGTS, 13º e férias calculadas sobre salário + adiantamento. Hora extra, comissão, diária e demais verbas entram no pago, não na provisão. Não é o custo patronal completo."
+                          hint={clt ? "Pago + FGTS 8%, 13º e férias sobre salário + adiantamento" : "Sem reserva CLT. Inclui o FGTS registrado, se houver."}
+                          title="Para CLT confirmado, soma ao pago as provisões de FGTS, 13º e férias calculadas sobre salário + adiantamento. Hora extra, comissão, diária e demais verbas entram no pago, não na provisão. Não é o custo patronal completo."
                           ativo={comEncargos}
                           onClick={() => setComEncargos(true)}
                         />
@@ -2458,7 +2502,7 @@ export default function Custos() {
                         </div>
                         <dl className="mt-2 space-y-1.5 text-sm">
                           <div className="flex justify-between text-slate-600">
-                            <dt>Base de encargo <span className="text-xs text-slate-400">(salário + adiantamento)</span></dt>
+                            <dt>{clt ? "Base de encargo" : "Pagamentos"} <span className="text-xs text-slate-400">(salário + adiantamento)</span></dt>
                             <dd className="tabular-nums">{formatBRL(recebido.base)}</dd>
                           </div>
                           {recebido.linhasFora.map((l) => (
@@ -2471,7 +2515,7 @@ export default function Custos() {
                             </div>
                           ))}
                         </dl>
-                        {recebido.fora > 0 && (
+                        {clt && recebido.fora > 0 && (
                           <p className="mt-2 border-t border-slate-100 pt-2 text-[11px] leading-relaxed text-slate-400">
                             Os {formatBRL(recebido.fora)} acima da base entram no que a pessoa recebeu, mas <strong className="font-semibold text-slate-500">não geram FGTS, 13º nem férias</strong> — a provisão ao lado continua igual à que a empresa deve de fato.
                           </p>
@@ -2479,7 +2523,7 @@ export default function Custos() {
                       </div>
                       <div className="rounded-xl border border-slate-200/70 bg-slate-50/40 p-3">
                         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-                          Encargos estimados sobre o bruto ({formatBRL(bruto)})
+                          {clt ? `Reservas CLT sobre ${formatBRL(bruto)}` : "Sem reservas CLT para este vínculo"}
                         </p>
                         <dl className="space-y-1.5 text-sm">
                           <LinhaEncargo label="FGTS (8%)" valor={fgts} />
@@ -2609,23 +2653,32 @@ export default function Custos() {
             label: "Reservas estimadas",
             icon: <PiggyBank className="h-4 w-4" />,
             conteudo: (
-              <EncargosEstimados
-                pagamentos={pagamentosDaEquipe}
-                nomeDe={(id) => d.nomeColab(id)}
-                compAtiva={compAtiva}
-                quadroDe={quadroDoMesDe}
-                onVerPessoa={(id) => {
-                  // Lançamento cujo cadastro sumiu: a tela abria a ficha de
-                  // OUTRA pessoa (o seletor cai no primeiro visível) sem dizer
-                  // nada. Melhor não abrir e falar.
-                  if (!d.colaboradores.some((c: Colaborador) => c.id === id)) {
-                    toast("Este lançamento está sem cadastro — conserte em Auditoria de lançamentos.", "erro");
-                    return;
-                  }
-                  setColabId(id); setMostrarInativos(true); setAba("custos");
-                }}
-                onEscolherMes={setComp}
-              />
+              <div className="space-y-3">
+                <p className="text-sm text-slate-600">
+                  {fichasClt.length
+                    ? "Reservas calculadas apenas para as fichas com CLT confirmado."
+                    : "Nenhuma ficha com CLT confirmado. Revise o tipo de contrato em Editar colaborador."}
+                </p>
+                {fichasClt.length > 0 && (
+                  <EncargosEstimados
+                    pagamentos={pagamentosClt}
+                    nomeDe={(id) => d.nomeColab(id)}
+                    compAtiva={compAtiva}
+                    quadroDe={quadroDoMesDe}
+                    onVerPessoa={(id) => {
+                      // Lançamento cujo cadastro sumiu: a tela abria a ficha de
+                      // OUTRA pessoa (o seletor cai no primeiro visível) sem dizer
+                      // nada. Melhor não abrir e falar.
+                      if (!d.colaboradores.some((c: Colaborador) => c.id === id)) {
+                        toast("Este lançamento está sem cadastro — conserte em Auditoria de lançamentos.", "erro");
+                        return;
+                      }
+                      setColabId(id); setMostrarInativos(true); setAba("custos");
+                    }}
+                    onEscolherMes={setComp}
+                  />
+                )}
+              </div>
             ),
           },
           ...(ehMaster(sessao) ? [{

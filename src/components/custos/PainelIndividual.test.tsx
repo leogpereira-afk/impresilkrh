@@ -7,7 +7,7 @@ import type { Colaborador, Pagamento } from "@/data/types";
 import { PainelIndividual } from "./PainelIndividual";
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ficha = { id: "teste", nome: "Ficha fictícia", idPessoa: "000001" } as Colaborador;
+const ficha = { id: "teste", nome: "Ficha fictícia", tipoContrato: "CLT", idPessoa: "000001" } as Colaborador;
 const outra = { id: "outra", nome: "Outra ficha", idPessoa: "000002" } as Colaborador;
 const pagamentos: Pagamento[] = ["Salário", "Horas Extras", "Comissão", "INSS", "Alimentação"].map((
   tipo,
@@ -81,7 +81,7 @@ it("troca o recorte e confere o total de cada botão sem alterar os indicadores 
     expect(texto(".pi-legend strong")).toBe("R$ " + valor + ",00");
     expect(texto(".pi-hero strong")).toBe("R$ 11,00");
   }
-  clicar(".pi-view button", "Custo com impostos");
+  clicar(".pi-view button", "Custo + reservas");
   expect(texto(".pi-hero strong")).toBe("R$ 15,00");
   clicar(".pi-legend button", "Impostos e encargos");
   expect(texto(".pi-legend strong")).toBe("R$ 4,00");
@@ -111,9 +111,26 @@ it("mostra o ID ao escolher e fecha os detalhes antigos na troca de pessoa ou de
   expect(texto(".pi-hero strong")).toBe("Sem registro");
   expect(texto(".pi-bio")).toContain("ID 000002");
 });
+it("exibe o vínculo, a composição do custo e as cópias ignoradas no período", () => {
+  render({ ...ficha, tipoContrato: null, statusId: "freelancer" }, [...pagamentos, pagamentos[0]]);
+  clicar(".pi-view button", "Custo + reservas");
+  expect(texto(".pi-contract")).toContain("Freelancer");
+  expect(texto(".pi-estimativa")).toContain("Custo registrado + Reservas estimadas (CLT)");
+  expect(texto(".pi-estimativa")).toContain("INSS patronal, RAT/FAP e Terceiros não estão incluídos");
+  expect(texto(".pi-estimativa dd")).toBe("R$ 15,00");
+  expect(texto(".pi-estimativa div:nth-child(2) dd")).toBe("R$ 0,00");
+  expect(texto(".pi-copias")).toContain("1 duplicata ignorada");
+  render({ ...ficha, tipoContrato: undefined, statusId: "ativo" });
+  expect(texto(".pi-contract")).toContain("A confirmar");
+  expect(texto(".pi-estimativa")).toContain("Confirme o tipo");
+  render(ficha);
+  expect(texto(".pi-estimativa div:last-child dd")).toBe("R$ 15,27");
+  expect(texto(".pi-contract")).toContain("CLT");
+});
+
 it("sinaliza falta de encargos e separa direção", () => {
   render(ficha, pagamentos.slice(0, 2));
-  clicar(".pi-view button", "Custo com impostos");
+  clicar(".pi-view button", "Custo + reservas");
   expect(texto(".pi-heading")).toContain("Custo parcial");
   expect(texto(".pi-hero strong")).toBe("R$ 3,00");
   expect(texto(".pi-reserve")).toContain("FGTS estimado");

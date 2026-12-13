@@ -1,4 +1,4 @@
-import { apurarAdicionais, type CaixaMes } from "./adicionaisAno";
+import { apurarAdicionais, filtrarAdicionais, type CaixaMes } from "./adicionaisAno";
 import type { Pagamento } from "@/data/types";
 // Todas as contas, parcelas e identificadores dos exemplos são fictícios.
 import { describe, expect, it } from "vitest";
@@ -98,6 +98,35 @@ describe("ano de caixa comparado pelo título", () => {
     expect(a).toMatchObject({ lidos: 1, previstos: 3, quantidade: 2, pendentes: 1 });
     expect(conferir([pago], true)).toMatchObject({ mubi: 1500, revisar: 0 });
     expect(a.linhas[0].competencia).toBe("2026-01");
+  });
+  it("isola os motivos por mês e verba, sem perder outros motivos ou alterar o total do ano", () => {
+    const ids = ["71", "72", "73", "74", "75", "76", "77", "78"];
+    const dados = { ...caixa.dados!, conflitos: ["75"], linhas: ids.map(id => ({ ...linha, id })) };
+    const ficha = (idMubi: string, campos: Partial<Pagamento> = {}) => ({ ...pago, id: "mubi-" + idMubi, idMubi, ...campos });
+    const pagos = [
+      pago, ficha("73", { tipo: "Diária" }), ficha("74", { pagoEm: null }), ficha("75"),
+      ficha("76", { valor: 17 }), ficha("77", { colaboradorId: "fora", tipo: "Diária" }),
+      ficha("78", { colaboradorId: "fora" }),
+    ];
+    const a = apurarAdicionais(2026, "2026-03-01", [{ ...caixa, dados }], pagos, false, new Set(["fora"]));
+    expect(a).toMatchObject({ pendentes: 6, revisar: 9000, conferido: 3000 });
+    const esperado = { semTitulo: ["72"], verba: ["73"], semBaixa: ["74"], vinculo: ["75", "77"], outros: ["76"] };
+    const filtro = filtrarAdicionais(a.linhas, { pendentes: true });
+    expect(filtro.total.revisar).toBe(9000);
+    for (const grupo of filtro.porMotivo) {
+      const res = filtrarAdicionais(a.linhas, { motivo: grupo.chave, mes: "2026-02", verba: "bonus" });
+      expect(res.linhas.map(l => l.id)).toEqual(esperado[grupo.chave]);
+      expect(res.total.revisar).toBe(grupo.pendentes * 1500);
+      expect(res.total.conferido).toBe(0);
+    }
+    expect(filtrarAdicionais(a.linhas, { motivo: "verba", mes: "2026-01" }).linhas).toHaveLength(0);
+    expect(filtrarAdicionais(a.linhas, { motivo: "semTitulo", verba: "extra" }).linhas).toHaveLength(0);
+    expect(filtrarAdicionais(a.linhas, {}).total).toMatchObject({ quantidade: 8, mubi: 12000 });
+  });
+  it("conta um título com duas baixas uma vez e conserva os dois valores para revisão", () => {
+    const dados = { ...caixa.dados!, linhas: [linha, { ...linha, dia: "2026-02-08" }] };
+    const a = apurarAdicionais(2026, "2026-03-01", [{ ...caixa, dados }], [pago], false);
+    expect(filtrarAdicionais(a.linhas, { motivo: "outros" }).total).toMatchObject({ quantidade: 1, revisar: 3000 });
   });
   it("não concilia título repetido, divergente ou sem baixa", () => {
     for (

@@ -39,7 +39,7 @@ export function Tabs({
   navegacao = "abas",
 }: {
   abas: { id: string; label: string; icon?: React.ReactNode; conteudo: React.ReactNode }[];
-  navegacao?: "abas" | "seletor";
+  navegacao?: "abas" | "seletor" | "quebrar";
   inicial?: string;
   // Quando definido, a aba ativa é lembrada (sessionStorage) entre remontagens —
   // ex.: navegar de um colaborador para outro mantém a mesma aba aberta.
@@ -69,7 +69,7 @@ export function Tabs({
       {navegacao === "seletor" && <label className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium">Seção
         <select className="min-h-10 rounded-lg border border-slate-200 bg-white px-3" value={ativa} onChange={e => mudar(e.target.value)}>{abas.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
       </label>}
-      <div role="tablist" aria-label="Seções desta tela" className={cn("rh-tabs mb-3 flex gap-1 overflow-x-auto border-b border-slate-200", navegacao === "seletor" && "hidden")}>
+      <div role="tablist" aria-label="Seções desta tela" className={cn("rh-tabs mb-3 flex gap-1 border-b border-slate-200", navegacao === "quebrar" ? "grid grid-cols-2 sm:flex sm:flex-wrap" : "overflow-x-auto", navegacao === "seletor" && "hidden")}>
         {abas.map((a, indice) => {
           const ativo = a.id === ativa;
           return (
@@ -89,7 +89,8 @@ export function Tabs({
               }}
               onClick={() => mudar(a.id)}
               className={cn(
-                "relative flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-medium transition-colors",
+                "relative flex min-h-10 items-center gap-2 px-3 py-2.5 text-sm font-medium transition-colors",
+                navegacao === "quebrar" ? "min-w-0 max-w-full grow justify-center whitespace-normal [overflow-wrap:anywhere] last:odd:col-span-2" : "shrink-0 whitespace-nowrap",
                 ativo
                   ? "text-brand"
                   : "text-slate-500 hover:text-slate-800",

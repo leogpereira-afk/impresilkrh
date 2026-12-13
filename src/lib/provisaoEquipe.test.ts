@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mesDaEquipe, resumoDaEquipe, pesoDaPessoa, porPessoaNoMes } from "./provisaoEquipe";
 
-const p = (competencia: string, colaboradorId: string, tipo: string, valor: number) => ({ competencia, colaboradorId, tipo, valor });
+const p = (competencia: string, colaboradorId: string, tipo: string, valor: number) => ({ competencia, colaboradorId, tipo, valor, reservaClt: true });
 
 describe("mesDaEquipe", () => {
   it("soma o pago às pessoas e provisiona só sobre salário + adiantamento", () => {
