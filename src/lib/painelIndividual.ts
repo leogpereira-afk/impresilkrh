@@ -18,7 +18,7 @@ export const grupos = {
 export type Grupo = keyof typeof grupos;
 export type Base = "baixa" | "competencia";
 export type Periodo = { inicio: string; fim: string };
-export type Item = { p: Pagamento; mes: string; dia: string; grupo: Grupo; centavos: number };
+export type Item = { p: Pagamento & { detalhadoPeloMubi?: boolean }; mes: string; dia: string; grupo: Grupo; centavos: number };
 export type Exclusao = { mes: string; razao: string };
 export const ganhos: Grupo[] = ["salario", "adicionais", "beneficios", "outros"];
 export const custos: Grupo[] = [...ganhos, "impostos", "despesas"];
@@ -104,6 +104,9 @@ function escolherTitulos(pagamentos: Pagamento[], base: Base, hoje: string) {
 export function semCopiasDeBaixas(pagamentos: Pagamento[], hoje: string) {
   const { escolhidos, conflitos } = escolherTitulos(pagamentos, "competencia", hoje);
   return pagamentos.filter((p, i) => {
+    // Quando não há cópia boa, um valor inválido ou uma baixa futura também
+    // não podem entrar como recebidos na capa e na visão de equipe.
+    if (!Number.isFinite(p.valor) || (p.pagoEm && (!dataValida(p.pagoEm) || p.pagoEm > hoje))) return false;
     const k = chave(p);
     return !conflitos.has(k) && (!escolhidos.has(k) || escolhidos.get(k) === i);
   });

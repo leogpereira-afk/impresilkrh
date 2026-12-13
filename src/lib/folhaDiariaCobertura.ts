@@ -1,10 +1,10 @@
 import type { Colaborador, Pagamento } from "@/data/types";
-import { ehDoMubi, ehManual } from "./custos";
+import { conferirCompetencia, ehDoMubi, ehManual } from "./custos";
 import { TIPOS_ENCARGO } from "./folha";
 import { tituloPago, tituloCancelado } from "./mubiPagamentos";
 import { quadroDoMes } from "./quadroNoMes";
 import { ehSocio } from "./societario";
-import type { MesDiario } from "./folhaDiaria";
+import { leituraDoDia, type MesDiario } from "./folhaDiaria";
 
 export const INICIO_FOLHA_DIARIA = "2026-01";
 
@@ -42,6 +42,41 @@ export function coberturaFolha(comp: string, pessoas: Colaborador[], pagamentos:
     || revisar > 0 || abertos > 0 || (!!rodada && !finalizada));
   return { quadro: quadro.length, cobertas: quadro.length - semBaixa.length, semBaixa, indefinidos,
     pagos: pagos.length, pendentes: pendentes.length, revisar, abertos, parcial };
+}
+
+// A ausência de um mês inteiro não deixa título pendente na lista. Por isso
+// percorremos o calendário, inclusive os meses sem qualquer baixa ou resposta.
+export function competenciasParciais(
+  hoje: string, esperada: string, pessoas: Colaborador[], pagamentos: Pagamento[],
+  rodadas: MesDiario[] | null, pronta: boolean,
+) {
+  const parciais = new Set<string>();
+  const porMes = new Map(rodadas?.map(m => [m.competencia, m]));
+  const lotes = new Map<string, Pagamento[]>();
+  for (const p of pagamentos) {
+    if (!lotes.has(p.competencia)) lotes.set(p.competencia, []);
+    lotes.get(p.competencia)!.push(p);
+  }
+  const ano = Number(hoje.slice(0, 4));
+  for (let a = Number(INICIO_FOLHA_DIARIA.slice(0, 4)); a <= ano; a++) {
+    for (let i = 1; i <= 12; i++) {
+      const mes = a + "-" + String(i).padStart(2, "0");
+      const rodada = porMes.get(mes);
+      const linhas = lotes.get(mes);
+      // A janela de vencimentos vai de 16 ao dia 15 do mês seguinte.
+      const fim = new Date(Date.UTC(a, i, 15)).toISOString().slice(0, 10);
+      if (!pronta || hoje <= fim || !leituraDoDia(rodada, esperada) || !linhas?.length) {
+        parciais.add(mes);
+        continue;
+      }
+      const cob = coberturaFolha(mes, pessoas, linhas, rodada);
+      if (!cob.pagos || cob.parcial || conferirCompetencia(mes,
+        linhas.filter(recebidoNaFolha), pessoas, new Date(hoje + "T12:00:00-03:00")).estado !== "completa") {
+        parciais.add(mes);
+      }
+    }
+  }
+  return parciais;
 }
 
 export function historicoRecebido(pagamentos: Pagamento[], pessoa: string) {

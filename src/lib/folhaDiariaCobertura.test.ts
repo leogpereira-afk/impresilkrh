@@ -1,7 +1,7 @@
 // Cenários fictícios.
 import { describe, expect, it } from "vitest";
 import type { Colaborador, Pagamento } from "@/data/types";
-import { coberturaFolha, historicoRecebido, pagoNaFolha, baixaIndefinida } from "./folhaDiariaCobertura";
+import { competenciasParciais, coberturaFolha, historicoRecebido, pagoNaFolha, baixaIndefinida } from "./folhaDiariaCobertura";
 
 const mes = "2026-11";
 const item = (p: Partial<Pagamento> = {}): Pagamento => ({
@@ -38,6 +38,22 @@ describe("cobertura da folha e histórico da ficha", () => {
     expect(c).toMatchObject({ quadro: 2, cobertas: 1, pagos: 2, pendentes: 1, parcial: true });
     expect(c.semBaixa.map(p => p.id)).toEqual(["b"]);
     expect(c.indefinidos).toHaveLength(1);
+  });
+  it("compara somente meses completos, com quadro coberto, leitura atual e janela fechada", () => {
+    const hoje = "2026-12-16";
+    const mesOk = { competencia: mes, estado: "concluida" as const, rodada: hoje, concluidaEm: hoje + "T09:00:00Z", resumo: {} };
+    const pessoas = [pessoa("a")];
+    const testar = (dia: string, ps = pessoas, ok = true) =>
+      competenciasParciais(dia, hoje, ps, [item()], [mesOk], ok);
+    expect(testar(hoje).has(mes)).toBe(false);
+    expect(competenciasParciais(hoje, hoje, pessoas, [item({ tipo: "Adiantamento" })], [mesOk], true).has(mes)).toBe(true);
+    expect(testar(hoje).has("2026-10")).toBe(true);
+    expect(testar("2026-12-15").has(mes)).toBe(true);
+    expect(testar(hoje, [...pessoas, pessoa("b")]).has(mes)).toBe(true);
+    expect(testar(hoje, pessoas, false).has(mes)).toBe(true);
+    expect(competenciasParciais(hoje, hoje, pessoas, [item()], null, true).has(mes)).toBe(true);
+    expect(competenciasParciais(hoje, hoje, pessoas, [item()], [{ ...mesOk, rodada: "2026-12-15" }], true).has(mes)).toBe(true);
+    expect(competenciasParciais(hoje, hoje, pessoas, [item()], [{ ...mesOk, resumo: { revisar: 1 } }], true).has(mes)).toBe(true);
   });
   it("uma consulta finalizada com títulos a conferir não representa fechamento", () => {
     const cs = [pessoa("a")];

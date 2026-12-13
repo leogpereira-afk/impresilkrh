@@ -23,12 +23,14 @@ const pctTexto = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFi
  */
 export function TotalEquipe({
   resumo,
+  parcial = false,
   pessoaNome,
   pessoaPeso,
   comEncargos,
   onAbrirMes,
 }: {
   resumo: ResumoDaEquipe;
+  parcial?: boolean;
   pessoaNome?: string;
   /** Fatia da pessoa aberta no estimado do mês (0 a 1) — null quando o mês é zero. */
   pessoaPeso: number | null;
@@ -37,12 +39,13 @@ export function TotalEquipe({
   /** Abre quem compõe o total de uma competência (a lista de pessoas com o valor de cada uma). */
   onAbrirMes?: (competencia: string) => void;
 }) {
+  const semBaixa = parcial && !resumo.pessoas;
   const principal = comEncargos ? resumo.estimado : resumo.pago;
   return (
     <Card idPersistencia="custos:total-equipe">
       <CardHeader
         icon={<Landmark className="h-5 w-5" />}
-        title={`Custo total da equipe · ${compLabelLongo(resumo.competencia)}`}
+        title={`${parcial ? "Custo parcial" : "Custo total"} da equipe · ${compLabelLongo(resumo.competencia)}`}
         subtitle={
           resumo.pessoas > 0
             ? `${resumo.pessoas} pessoa(s) com lançamento pago no mês · soma de todos, sem sócios`
@@ -74,10 +77,10 @@ export function TotalEquipe({
               className="mt-1 block text-left text-2xl font-semibold tabular-nums text-brand-ink hover:underline disabled:cursor-default disabled:no-underline"
               title={resumo.pessoas ? "Ver custo estimado por pessoa (com provisões)" : undefined}
             >
-              {formatBRL(principal)}
+              {semBaixa ? "Sem baixa confirmada" : formatBRL(principal)}
             </button>
             <p className="mt-1 text-xs text-slate-500">
-              {comEncargos
+              {semBaixa ? "Os valores aparecem quando houver baixa." : comEncargos
                 ? `Pago ${formatBRL(resumo.pago)} + reservas CLT de ${formatBRL(resumo.provisoes - resumo.fgtsLancado)} sobre ${formatBRL(resumo.base)}${resumo.fgtsLancado ? ` + FGTS registrado de ${formatBRL(resumo.fgtsLancado)}` : ""}. INSS patronal, RAT/FAP e Terceiros não estão incluídos.`
                 : `Pago às pessoas. FGTS e INSS lançados ficam fora — são custo da empresa.`}
               {resumo.emAberto > 0.005 && (
@@ -85,9 +88,9 @@ export function TotalEquipe({
               )}
             </p>
             <div className="mt-3 rh-stats">
-              <StatCard label="Pago à equipe" value={formatBRL(resumo.pago)} icon={<Users className="h-4 w-4" />} accent="blue" onClick={resumo.pessoas ? () => onAbrirMes?.(resumo.competencia) : undefined} />
-              <StatCard label="Reservas CLT" value={formatBRL(resumo.provisoes - resumo.fgtsLancado)} icon={<PiggyBank className="h-4 w-4" />} accent="gold" hint={`sobre ${formatBRL(resumo.base)}`} title="FGTS, 13º e férias estimados sobre salários e adiantamentos CLT. FGTS já registrado entra à parte no total." />
-              <StatCard label="Média por pessoa" value={formatBRL(resumo.pessoas > 0 ? principal / resumo.pessoas : 0)} icon={<TrendingUp className="h-4 w-4" />} accent="brand" hint={`${resumo.pessoas} pessoa(s)`} onClick={resumo.pessoas ? () => onAbrirMes?.(resumo.competencia) : undefined} />
+              <StatCard label="Pago à equipe" value={semBaixa ? "—" : formatBRL(resumo.pago)} icon={<Users className="h-4 w-4" />} accent="blue" onClick={resumo.pessoas ? () => onAbrirMes?.(resumo.competencia) : undefined} />
+              <StatCard label="Reservas CLT" value={semBaixa ? "—" : formatBRL(resumo.provisoes - resumo.fgtsLancado)} icon={<PiggyBank className="h-4 w-4" />} accent="gold" hint={`sobre ${formatBRL(resumo.base)}`} title="FGTS, 13º e férias estimados sobre salários e adiantamentos CLT. FGTS já registrado entra à parte no total." />
+              <StatCard label="Média por pessoa" value={resumo.pessoas > 0 ? formatBRL(principal / resumo.pessoas) : "—"} icon={<TrendingUp className="h-4 w-4" />} accent="brand" hint={`${resumo.pessoas} pessoa(s)`} onClick={resumo.pessoas ? () => onAbrirMes?.(resumo.competencia) : undefined} />
             </div>
             {pessoaNome && pessoaPeso !== null && (
               <p className="mt-3 text-xs text-slate-600">

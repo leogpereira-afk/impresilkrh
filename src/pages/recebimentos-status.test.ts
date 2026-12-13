@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { tituloPago } from "@/lib/mubiPagamentos";
+import { recebidoNaFolha } from "@/lib/folhaDiariaCobertura";
+import { semCopiasDeBaixas } from "@/lib/painelIndividual";
 import { TIPOS_ENCARGO } from "@/lib/folha";
 import type { Pagamento } from "@/data/types";
 
@@ -24,7 +26,7 @@ function calcular<T>(arquivo: string, variavel: string, entrada: Record<string, 
   visitar(escopo);
   if (!expressao) throw new Error(`Seletor ausente: ${variavel}`);
   const codigo = ts.transpileModule(`return (${expressao});`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const contexto = { tituloPago, TIPOS_ENCARGO, useMemo: (fn: () => unknown) => fn(), ...entrada };
+  const contexto = { tituloPago, TIPOS_ENCARGO, recebidoNaFolha, semCopiasDeBaixas, useMemo: (fn: () => unknown) => fn(), ...entrada };
   return new Function(...Object.keys(contexto), codigo)(...Object.values(contexto)) as T;
 }
 
@@ -42,8 +44,17 @@ const pagamentos: Pagamento[] = [
 const ids = (p: Pagamento[]) => p.map((x) => x.id);
 
 describe("A05 — recebido nas telas exclui aberto/cancelado", () => {
+  it("Painel e Financeiro usam a mesma baixa, sem duplicar cópia ou aceitar título do ERP sem confirmação", () => {
+    const pago = { ...pg("mubi-teste", "PAGO"), pagoEm: "2026-09-05" };
+    const dados = [pago, { ...pago, id: "outra-chave", idMubi: "teste" }, pg("mubi-incerto"), pg("mubi-sem-data", "PAGO")];
+    const semCopias = semCopiasDeBaixas(dados, "2026-10-01");
+    const r = calcular<Pagamento[]>("Painel.tsx", "pagsFolha", { semCopias, idsBruto: new Set(["ana"]) });
+    expect(ids(r)).toEqual(["mubi-teste"]);
+    expect(dados).toHaveLength(4);
+  });
+
   it("Painel: folha paga mantém escopo, legados e exclui encargos", () => {
-    const r = calcular<Pagamento[]>("Painel.tsx", "pagsFolha", { pagamentos, idsBruto: new Set(["ana"]) });
+    const r = calcular<Pagamento[]>("Painel.tsx", "pagsFolha", { semCopias: semCopiasDeBaixas(pagamentos, "2026-10-01"), idsBruto: new Set(["ana"]) });
     expect(ids(r)).toEqual(["pago", "legado"]);
     expect(r.reduce((s, p) => s + p.valor, 0)).toBe(200);
   });

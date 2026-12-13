@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { Avatar } from "@/components/ui/misc";
 import { contratoDaFicha } from "@/lib/contratoFolha";
+import { useCaixaAno } from "@/lib/useConsultaFolha";
+import { detalharParaConsulta } from "@/lib/adicionaisAno";
 import type { Colaborador, Pagamento } from "@/data/types";
 import { idDaPessoa } from "@/lib/identidade";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
@@ -55,6 +57,7 @@ interface Props {
   pessoa?: Colaborador;
   pessoas: Colaborador[];
   pagamentos: Pagamento[];
+  sessaoFinanceira?: string;
   competencia: string;
   hoje: string;
   cargo: string;
@@ -549,7 +552,7 @@ function Detalhe(
           {escolha.itens.map((l) => (
             <article key={l.p.id}>
               <div className="pi-between">
-                <b>{l.p.tipo}</b>
+                <b>{l.p.tipo}{l.p.detalhadoPeloMubi && " · Detalhado pelo Mubi"}</b>
                 <strong>{dinheiro(l.centavos)}</strong>
               </div>
               <small>
@@ -626,7 +629,7 @@ function Composicao({ itens, abrir }: { itens: Item[]; abrir: (x: Escolha) => vo
 }
 
 export function PainelIndividual(props: Props) {
-  const { pessoa, pagamentos, hoje } = props;
+  const { pessoa, pagamentos: originais, hoje } = props;
   const agora = hoje.slice(0, 7);
   const [ref, definir] = useState(agora);
   const [tam, periodo] = useState(12);
@@ -638,14 +641,24 @@ export function PainelIndividual(props: Props) {
   const [detalhe, abrir] = useState<(Escolha & { pessoa: string }) | null>(null);
   useEffect(() => {
     abrir(null);
-  }, [pagamentos, pessoa?.id]);
+  }, [originais, pessoa?.id]);
+  const intervalo = tam ? janela(ref, tam) : custom;
+  const ano = Number(intervalo.fim.slice(0, 4));
+  const anoInicio = Number(intervalo.inicio.slice(0, 4));
+  const sessao = props.sessaoFinanceira && originais.some(p => p.tipo === "Honorários adicionais")
+    ? props.sessaoFinanceira : "";
+  const fim = useCaixaAno(ano, ano <= Number(agora.slice(0, 4)) ? sessao : "");
+  const inicio = useCaixaAno(anoInicio, anoInicio < ano ? sessao : "");
+  const pagamentos = useMemo(() => {
+    const anteriores = detalharParaConsulta(anoInicio, hoje, inicio.dados, originais);
+    return detalharParaConsulta(ano, hoje, fim.dados, anteriores);
+  }, [anoInicio, ano, hoje, originais, inicio.dados, fim.dados]);
   const primeiro = useMemo(() => {
     const anos = pagamentos.flatMap((p) => [p.competencia, p.pagoEm?.slice(0, 7) ?? ""]).filter((m) =>
       mesValido(m) && m < agora
     );
     return (anos.sort()[0] || agora).slice(0, 4) + "-01";
   }, [pagamentos, agora]);
-  const intervalo = tam ? janela(ref, tam) : custom;
   const valido = mesValido(intervalo.inicio) && mesValido(intervalo.fim) &&
     intervalo.inicio <= intervalo.fim &&
     intervalo.inicio >= primeiro && (tam !== 0 || intervalo.fim <= agora);
@@ -683,7 +696,11 @@ export function PainelIndividual(props: Props) {
   const registrados = tem(...ganhos);
   const principal = empresa ? total.custo : total.recebido;
   const anterior = empresa ? d.anterior?.custo : d.anterior?.recebido;
-  const anteriorPendente = d.anteriores.some((m) => props.pendentes.has(m));
+  // A baixa no início do mês pode pertencer à competência anterior.
+  const parcial = (m: string) => props.pendentes.has(m) ||
+    (base === "baixa" && props.pendentes.has(moverMes(m, -1)));
+  const anteriorPendente = d.anteriores.some(parcial);
+  const haPendencias = d.meses.some(parcial);
   const variacao = !anteriorPendente && (!empresa || d.custoComparavel) && anterior && anterior > 0
     ? (principal - anterior) / anterior
     : null;
@@ -693,14 +710,13 @@ export function PainelIndividual(props: Props) {
     (m, e) => m.set(e.razao, (m.get(e.razao) ?? 0) + 1),
     new Map<string, number>(),
   );
-  const ranking = d.ranking;
+  const ranking = d.ranking.filter(r => !parcial(r.m));
   const extremos = (i: number) =>
     ranking[i] ? dinheiro(ranking[i].valor) + " · " + competenciaLabel(ranking[i].m) : "Sem mês fechado";
   const inicial = d.meses[0], final = d.meses[d.meses.length - 1];
   const periodoTexto = inicial === final
     ? competenciaLabel(inicial)
     : competenciaLabel(inicial) + " a " + competenciaLabel(final);
-  const haPendencias = d.meses.some((m) => props.pendentes.has(m));
   const porcentagem = total.recebido > 0 ? pct(total.adicionais / total.recebido) : "";
   const metricas = [
     { label: "Salário", tipo: "salario" as const, icon: Wallet, nota: "Com adiantamentos" },
@@ -784,6 +800,12 @@ export function PainelIndividual(props: Props) {
                 )
                 : (
                   <>
+                    {(inicio.erro || fim.erro) && (
+                      <p role="status" className="pi-note">
+                        {inicio.dados || fim.dados ? "Último detalhamento disponível." : "Usando as verbas originais do RH."}
+                        {" "}O detalhamento será atualizado automaticamente.
+                      </p>
+                    )}
                     {empresa && (
                       <section className="pi-estimativa" aria-label="Composição do custo">
                         <h3>Custo registrado + Reservas estimadas (CLT)</h3>
@@ -878,7 +900,7 @@ export function PainelIndividual(props: Props) {
                         )}
                         {(d.parcial || haPendencias) && (
                           <span className="pi-status">
-                            {final >= agora ? "Período em andamento" : "Conferência parcial"}
+                            {final >= agora ? "Período em andamento" : "Valores parciais"}
                           </span>
                         )}
                         <button
@@ -985,8 +1007,8 @@ export function PainelIndividual(props: Props) {
                           )}
                           {haPendencias && (
                             <p>
-                              A folha da equipe tem pendências no intervalo. Esta ficha mostra apenas valores
-                              vinculados à pessoa. Confira os demais títulos em Adicionais do ano.
+                              Esta ficha inclui apenas pagamentos vinculados à pessoa. O RH atualiza os
+                              totais e as comparações à medida que recebe as baixas.
                             </p>
                           )}
                           {d.parcial && (
@@ -1022,10 +1044,10 @@ export function PainelIndividual(props: Props) {
                         dinheiro(registrados ? total.recebido - total.salario : null),
                       ],
                       ...(tem("outros") ? [["Outras verbas do período", dinheiro(total.outros)]] : []),
-                      ["Média dos meses com recebimento", dinheiro(d.media)],
+                      ["Média dos meses com recebimento", haPendencias ? "Série incompleta" : dinheiro(d.media)],
                       [
                         "Média de " + competenciaLabel(d.ultimos[0]) + " a " + competenciaLabel(d.ultimos[5]),
-                        d.media6 === null ? "Série incompleta" : dinheiro(d.media6),
+                        d.media6 === null || d.ultimos.some(parcial) ? "Série incompleta" : dinheiro(d.media6),
                       ],
                       ["Maior mês fechado", extremos(0)],
                       ["Menor mês fechado", extremos(ranking.length - 1)],

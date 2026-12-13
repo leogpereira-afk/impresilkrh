@@ -1,4 +1,4 @@
-import { apurarAdicionais, filtrarAdicionais, type CaixaMes } from "./adicionaisAno";
+import { apurarAdicionais, detalharParaConsulta, filtrarAdicionais, type CaixaMes } from "./adicionaisAno";
 import type { Pagamento } from "@/data/types";
 // Todas as contas, parcelas e identificadores dos exemplos são fictícios.
 import { describe, expect, it } from "vitest";
@@ -89,6 +89,31 @@ describe("ano de caixa comparado pelo título", () => {
     dados: { ate: "2026-02-28", em: "2026-03-01T08:00:00Z", linhas: [linha, { ...linha, id: "72", dre: false }] },
   };
   const conferir = (ps: Pagamento[], dre = false) => apurarAdicionais(2026, "2026-03-01", [caixa], ps, dre);
+  const generico = { ...pago, tipo: "Honorários adicionais", descricao: "2.1.14-Honorários adicionais" };
+  it("detalha a conta genérica já paga uma única vez, só na consulta", () => {
+    const p = Object.freeze({ ...generico, id: "legado", descricao: "Teste · 2.1.11-Penduricalhos" });
+    const a = conferir([p]);
+    expect(a).toMatchObject({ detalhados: 1, valorDetalhado: 1500, mubi: 3000, conferido: 1500, revisar: 1500, pendentes: 1 });
+    const visao = detalharParaConsulta(2026, "2026-03-01", [caixa], [p]);
+    expect(visao).toEqual([{ ...p, tipo: "Bônus", detalhadoPeloMubi: true }]);
+    expect(p.tipo).toBe("Honorários adicionais");
+    expect(filtrarAdicionais(a.linhas, { motivo: "verba" }).linhas).toHaveLength(0);
+  });
+  it("mantém divergências de baixa, valor, conta, vínculo e lançamentos protegidos", () => {
+    for (const f of [{ tipoTravado: true }, { manual: true }, { id: "pg_man_teste" }, { id: "mubi-99" },
+      { statusErp: "PENDENTE" }, { valor: 1 }, { idMubi: null }, { descricao: "" },
+      { descricao: "2.1.14.6-Hora extra" }, { pagoEm: "2026-02-05" }, { colaboradorId: "" }]) {
+      expect(conferir([{ ...generico, ...f }]).detalhados).toBe(0);
+    }
+    for (const origem of [
+      { ...caixa, estado: "falha" }, { ...caixa, dados: { ...caixa.dados!, conflitos: ["71"] } },
+      { ...caixa, dados: { ...caixa.dados!, linhas: [linha, linha] } },
+      { ...caixa, dados: { ...caixa.dados!, linhas: [{ ...linha, codigo: "2.14.11" }] } },
+    ]) {
+      expect(apurarAdicionais(2026, "2026-03-01", [origem], [generico], false).detalhados).toBe(0);
+    }
+    expect(conferir([generico, generico]).detalhados).toBe(0);
+  });
   it("mostra doze meses e não apresenta ausência de leitura como zero ou atraso futuro", () => {
     const a = conferir([pago]);
     expect(a.meses).toHaveLength(12);

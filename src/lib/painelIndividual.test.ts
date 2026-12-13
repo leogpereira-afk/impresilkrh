@@ -58,6 +58,13 @@ describe("Painel individual de pagamentos", () => {
     expect(ps).toHaveLength(5);
   });
 
+  it("exclui baixas futuras, datas impossíveis e valores inválidos dos totais da equipe", () => {
+    const p = item("ficticio");
+    expect(semCopiasDeBaixas([{ ...p, pagoEm: "2027-01-01" }, { ...p, pagoEm: "2026-02-31" },
+      { ...p, valor: NaN }], hoje)).toEqual([]);
+    expect(semCopiasDeBaixas([{ ...p, pagoEm: "2027-01-01" }, p], hoje)).toEqual([p]);
+  });
+
   it("não descarta o título só porque a cópia inválida veio antes", () => {
     const p = item("unico");
     const linhas = [{ ...p, id: "vazio", valor: NaN }, p, { ...p, pagoEm: null, statusErp: "ABERTO" }];
