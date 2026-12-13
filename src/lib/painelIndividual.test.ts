@@ -12,6 +12,7 @@ import {
   moverMes,
   resumo,
   serie,
+  semCopiasDeBaixas,
   soma,
 } from "./painelIndividual";
 const hoje = "2026-12-12";
@@ -35,6 +36,50 @@ const pagos = Array.from({ length: 12 }, (_, i) => {
   return item(competencia, "Salário", i + 1, { competencia, pagoEm, dataPagamento: pagoEm });
 });
 describe("Painel individual de pagamentos", () => {
+  it("mantém uma baixa válida por título e conta só as cópias do período, em qualquer ordem", () => {
+    const original = item("mubi-42", "Salário", 61.23, { idMubi: null });
+    const ps = [
+      item("aberto", "Salário", 20, { idMubi: "42", statusErp: "ABERTO" }),
+      item("copia", "Salário", 61.23, { idMubi: "42" }),
+      original,
+      item("outro", "Salário", 61.23),
+      item("ignorar", "Salário", 0, { statusErp: "ESTORNADO", idMubi: "42" }),
+    ];
+    for (const linhas of [ps, [...ps].reverse()]) {
+      const d = indicadores(fonte(linhas), janela(mes, 1), "baixa", hoje, "CLT");
+      expect(d.duplicatas).toBe(2);
+      expect(d.itens.map(i => i.p.id).sort()).toEqual(["mubi-42", "outro"]);
+      expect(d.totais.recebido).toBe(12246);
+      expect(d.provisoes.bruto).toBeCloseTo(122.46);
+      expect(d.parcial).toBe(false);
+      expect(indicadores(fonte(linhas), janela("2026-01", 1), "baixa", hoje).duplicatas).toBe(0);
+      expect(semCopiasDeBaixas(linhas, hoje).map(l => l.id).sort()).toEqual(["mubi-42", "outro"]);
+    }
+    expect(ps).toHaveLength(5);
+  });
+
+  it("não descarta o título só porque a cópia inválida veio antes", () => {
+    const p = item("unico");
+    const linhas = [{ ...p, id: "vazio", valor: NaN }, p, { ...p, pagoEm: null, statusErp: "ABERTO" }];
+    expect(fonte(linhas).itens.map(l => l.p.id)).toEqual(["unico"]);
+    expect(fonte([p, p, p]).itens).toHaveLength(1);
+    expect(fonte([p, p, p]).copias).toHaveLength(2);
+    expect(semCopiasDeBaixas([p, { ...p, colaboradorId: "outra" }], hoje)).toEqual([]);
+  });
+
+  it.each(["Freelancer", "PJ/MEI", "Estágio", "Autônomo", "Pró-labore", "A confirmar", undefined] as const)(
+    "preserva o recebido e o FGTS registrado, sem reservas para %s", contrato => {
+      const linhas = fonte([item("s"), item("a", "Adiantamento", 5), item("f", "FGTS", 2)]);
+      const d = indicadores(linhas, janela(mes, 1), "baixa", hoje, contrato);
+      expect(d.provisoes.total).toBe(0);
+      expect(d.totais.recebido).toBe(1500);
+      expect(d.custoComReservas).toBe(1700);
+      const clt = indicadores(linhas, janela(mes, 1), "baixa", hoje, "CLT");
+      expect(clt.provisoes.bruto).toBe(15);
+      expect(clt.custoComReservas).toBe(2112);
+    },
+  );
+
   it("separa salário, adicionais, benefícios, demais verbas, encargos e despesas sem incluir provisões no custo", () => {
     const ps = [
       item("a", "Salário", 10.01),
@@ -48,7 +93,7 @@ describe("Painel individual de pagamentos", () => {
       item("i", "Férias", 4),
       item("j", "Bônus", 0.02),
     ];
-    const d = indicadores(fonte(ps), janela(mes, 1), "baixa", hoje);
+    const d = indicadores(fonte(ps), janela(mes, 1), "baixa", hoje, "CLT");
     expect(d.totais).toEqual({
       salario: 1203,
       adicionais: 409,
@@ -149,7 +194,7 @@ describe("Painel individual de pagamentos", () => {
     });
   });
   it("só compara intervalos encerrados, sem pendência e com histórico correspondente", () => {
-    const d = indicadores(fonte(pagos), janela("2026-06", 3), "baixa", hoje);
+    const d = indicadores(fonte(pagos), janela("2026-06", 3), "baixa", hoje, "CLT");
     expect(d).toMatchObject({
       media: 500,
       anterior: { recebido: 600 },

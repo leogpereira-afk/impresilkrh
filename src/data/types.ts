@@ -139,6 +139,8 @@ export interface Colaborador {
 
   salario?: number | null;
   matriculaEsocial?: string;
+  /** Vínculo informado pelo RH. Ausência exige confirmação. */
+  tipoContrato?: string | null;
   valeTransporte?: boolean;
 
   statusId?: string;

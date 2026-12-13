@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { Pagamento } from "@/data/types";
-import { adicionais, apurarAdicionais, type CaixaMes, type Verba } from "@/lib/adicionaisAno";
+import { adicionais, apurarAdicionais, filtrarAdicionais, type CaixaMes, type MotivoPendente, type Verba } from "@/lib/adicionaisAno";
 import { competenciaLabel } from "@/lib/folha";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 
-type Props = { pagamentos: Pagamento[]; hoje: string; ocupado: boolean; conferir: (mes: string) => void };
+type Props = {
+  pagamentos: Pagamento[];
+  desligados?: ReadonlySet<string>;
+  hoje: string;
+  ocupado: boolean;
+  conferir: (mes: string) => void;
+  previaDosMeses?: (meses: string[]) => void;
+};
 const dinheiro = (centavos: number) => formatBRL(centavos / 100);
 const hora = (em: string) =>
   new Date(em).toLocaleString("pt-BR", {
@@ -20,7 +27,7 @@ const tabela =
   "w-full whitespace-nowrap text-right text-sm tabular-nums [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_thead]:bg-slate-50 [&_thead]:text-slate-600 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100";
 const seletor = "min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm";
 
-export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
+export function AdicionaisAno({ pagamentos, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
   const atual = Math.max(2026, Number(hoje.slice(0, 4)));
   const [ano, mudarAno] = useState(atual);
   const [soDre, mudarDre] = useState(false);
@@ -28,6 +35,7 @@ export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
   const [mes, filtrarMes] = useState("");
   const [verba, filtrarVerba] = useState<Verba | "">("");
   const [pendentes, soPendentes] = useState(true);
+  const [motivo, filtrarMotivo] = useState<MotivoPendente | "">("");
   const [dados, definir] = useState<CaixaMes[] | null>(null);
   const [erro, falhou] = useState(false);
   const [lendo, lendoAgora] = useState(false);
@@ -66,7 +74,8 @@ export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
       window.clearTimeout(timer);
     };
   }, [ano, busca]);
-  const anoRh = useMemo(() => apurarAdicionais(ano, hoje, dados ?? [], pagamentos, soDre), [
+  const anoRh = useMemo(() => apurarAdicionais(ano, hoje, dados ?? [], pagamentos, soDre, desligados), [
+    desligados,
     ano,
     hoje,
     dados,
@@ -74,14 +83,18 @@ export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
     soDre,
   ]);
   const parcial = anoRh.lidos !== anoRh.previstos || anoRh.meses.some((m) => m.falhou || m.atualizando);
-  const linhas = anoRh.linhas.filter((l) =>
-    (!mes || l.dia.startsWith(mes)) && (!verba || l.verba === verba) &&
-    (!pendentes || l.motivo)
-  ).sort((a, b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id));
+  const { linhas, porMotivo, total } = useMemo(
+    () => filtrarAdicionais(anoRh.linhas, { mes, verba, motivo, pendentes }),
+    [anoRh.linhas, mes, verba, motivo, pendentes],
+  );
+  const competencias = [...new Set(linhas.flatMap(l =>
+    l.motivo && l.competencia && l.competencia >= "2026-01" && l.competencia <= hoje.slice(0, 7) ? [l.competencia] : [],
+  ))].sort().reverse();
   const bloco = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
   function escolha(m: string, v: Verba | "") {
     filtrarMes(m);
     filtrarVerba(v);
+    filtrarMotivo("");
     soPendentes(false);
     document.getElementById("titulos-adicionais")?.scrollIntoView?.({ block: "start" });
   }
@@ -104,6 +117,8 @@ export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
                 definir(null);
                 falhou(false);
                 filtrarMes("");
+                filtrarVerba("");
+                filtrarMotivo("");
                 mudarAno(Number(e.target.value));
               }}
             >
@@ -271,10 +286,37 @@ export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
                     {Object.entries(adicionais).map(([v, n]) => <option key={v} value={v}>{n}</option>)}
                   </select>
                   <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={pendentes} onChange={(e) => soPendentes(e.target.checked)} />Só
+                    <input type="checkbox" checked={pendentes} onChange={(e) => { soPendentes(e.target.checked); if (!e.target.checked) filtrarMotivo(""); }} />Só
                     pendências
                   </label>
                 </div>
+                <div role="group" aria-label="Filtrar por motivo" className="flex flex-wrap gap-2">
+                  {[{ chave: "" as const, rotulo: "Todos os motivos", pendentes: 0 }, ...porMotivo].map(f => (
+                    <button key={f.chave} type="button" aria-pressed={motivo === f.chave}
+                      className={"min-h-10 rounded-xl border px-3 py-2 text-left text-sm font-medium " +
+                        (motivo === f.chave ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-slate-700")}
+                      onClick={() => { filtrarMotivo(f.chave); if (f.chave) soPendentes(true); }}>
+                      {f.rotulo}{f.chave && <span className="ml-2 tabular-nums">({f.pendentes})</span>}
+                    </button>
+                  ))}
+                </div>
+                <div className="my-3 flex flex-wrap items-center justify-between gap-2">
+                  <p role="status" className="text-sm font-medium text-slate-700">
+                    {total.quantidade} {total.quantidade === 1 ? "título" : "títulos"} no filtro · {dinheiro(total.mubi)}
+                    {" · "}{dinheiro(total.revisar)} a conferir
+                  </p>
+                  {motivo && previaDosMeses && competencias.length > 0 && (
+                    <button type="button" className="btn-outline" disabled={ocupado}
+                      onClick={() => previaDosMeses(competencias)}>
+                      Abrir prévia de {competencias.length} {competencias.length === 1 ? "competência" : "competências"}
+                    </button>
+                  )}
+                </div>
+                {motivo && previaDosMeses && competencias.length > 0 && (
+                  <p className="mb-3 text-xs text-slate-600">
+                    A prévia consulta os meses inteiros com vencimento identificado, inclusive outros títulos. Nada é aplicado ao abrir.
+                  </p>
+                )}
                 {!linhas.length
                   ? (
                     <p className="text-sm text-slate-600">
@@ -306,7 +348,7 @@ export function AdicionaisAno({ pagamentos, hoje, ocupado, conferir }: Props) {
                               <td>{dinheiro(l.centavos)}</td>
                               <td>{l.dre ? "Sim" : "Não"}</td>
                               <td className={l.motivo ? "text-amber-800" : "text-emerald-800"}>
-                                {l.motivo || "Conferido"}
+                                {l.motivo || "Conferido"}{l.motivo && l.desligado && " · Desligado"}
                               </td>
                               <td>
                                 {l.competencia && l.competencia >= "2026-01" && l.competencia <= hoje.slice(0, 7)

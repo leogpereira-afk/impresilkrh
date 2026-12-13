@@ -25,6 +25,12 @@ it('cria pelo formulário completo com quota cheia e só fecha depois da confirm
     await act(async () => root.render(<MemoryRouter><ToastProvider><ColaboradorForm aberto onFechar={fechar} /></ToastProvider></MemoryRouter>));
     const campo = document.querySelector<HTMLInputElement>('input[required]') ?? [...document.querySelectorAll<HTMLInputElement>('input')].find(e => e.labels?.[0]?.textContent?.includes('Nome completo'))!;
     expect(campo).toBeTruthy();
+    const contrato = document.querySelector<HTMLSelectElement>('select[aria-label="Tipo de contrato"]')!;
+    expect(contrato.value).toBe('');
+    await act(async () => {
+      contrato.value = 'CLT';
+      contrato.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(campo, 'Nova Ficha Fictícia');
       campo.dispatchEvent(new Event('input', { bubbles: true }));
@@ -41,6 +47,8 @@ it('cria pelo formulário completo com quota cheia e só fecha depois da confirm
     expect(await confirmarArmazem()).toBe(true);
     const nova = obter('colaboradores').find(c => c.nome === 'Nova Ficha Fictícia')!;
     await act(async () => root.render(<MemoryRouter><ToastProvider><ColaboradorForm key="editar" aberto editar={nova} onFechar={fechar} /></ToastProvider></MemoryRouter>));
+    expect(nova.tipoContrato).toBe('CLT');
+    expect(document.querySelector<HTMLSelectElement>('select[aria-label="Tipo de contrato"]')?.value).toBe('CLT');
     const nome = [...document.querySelectorAll<HTMLInputElement>('input')].find(e => e.labels?.[0]?.textContent?.includes('Nome completo'))!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(nome, 'Rascunho Fictício');

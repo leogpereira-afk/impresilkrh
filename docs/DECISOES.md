@@ -110,3 +110,7 @@ No chat do RH o dono pediu a evolução mensal, semestral e anual por colaborado
 ## D-026 · 12/12/2026 · Gravação e consulta financeira por competência
 
 O dono confirmou no chat do RH “Sim, publicar a correção sem aplicar o lote”. A autorização cobre a publicação da gravação transacional, da prévia por ano e dos ajustes na consulta ao Mubisys. A aplicação em dados reais fica com o responsável na tela, após seleção e confirmação. Mantidas D-005 e D-024. Registro por Codex em `src/pages/Custos.tsx` e `docs/2026-12-12-gravacao-folha.md`.
+
+## D-027 · 12/12/2026 · Vínculo para reservas na consulta financeira
+
+Ao revisar a D-025 no chat do RH, o dono confirmou “Só calcular com CLT explícito e sinalizar os demais como ‘A confirmar’”. A ficha sem vínculo identificado ou com classificações conflitantes fica a confirmar, com reserva estimada zero. Vínculos explícitos de outros tipos mantêm seu rótulo e não geram a estimativa CLT. A classificação não altera baixas, salários ou a rotina diária. Aplicação no formulário do colaborador, no Financeiro do RH e em `src/lib/contratoFolha.ts`. Mantidas D-005 e D-022 a D-026. Registro de Codex em [Revisão do Financeiro por pessoa](2026-12-12-revisao-pessoa.md).

@@ -5,8 +5,8 @@ import { resumoDaEquipe, pesoDaPessoa } from "@/lib/provisaoEquipe";
 import { formatBRL } from "@/lib/format";
 
 const pagamentos = [
-  { competencia: "2026-07", colaboradorId: "a", tipo: "Salário", valor: 800 },
-  { competencia: "2026-08", colaboradorId: "a", tipo: "Salário", valor: 1000 },
+  { competencia: "2026-07", reservaClt: true, colaboradorId: "a", tipo: "Salário", valor: 800 },
+  { competencia: "2026-08", reservaClt: true, colaboradorId: "a", tipo: "Salário", valor: 1000 },
   { competencia: "2026-08", colaboradorId: "b", tipo: "Freelancer (Empreita)", valor: 1000 },
   { competencia: "2026-08", colaboradorId: "c", tipo: "Salário", valor: 700, statusErp: "ABERTO" },
 ];

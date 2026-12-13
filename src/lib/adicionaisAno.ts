@@ -18,7 +18,44 @@ export type CaixaMes = {
   caixa: boolean;
   dados: { conflitos?: string[]; ate: string; em: string; linhas: MovimentoAdicional[] } | null;
 };
-type Linha = MovimentoAdicional & { motivo: string; competencia: string | null };
+type Linha = MovimentoAdicional & { motivo: string; competencia: string | null; desligado?: boolean };
+
+export const motivosPendentes = {
+  semTitulo: "Sem título no RH",
+  verba: "Verba diferente",
+  vinculo: "Conferir vínculo/desligados",
+  semBaixa: "Sem baixa no RH",
+  outros: "Outros motivos",
+} as const;
+export type MotivoPendente = keyof typeof motivosPendentes;
+
+// Um grupo por título para não somar duas vezes. Conservar a divergência
+// específica na linha. Uma baixa histórica correta de desligado segue conferida.
+export function grupoPendencia(l: Linha): MotivoPendente | null {
+  if (!l.motivo) return null;
+  if (l.desligado || l.motivo === "Conferir vínculo") return "vinculo";
+  switch (l.motivo) {
+    case "Sem título na equipe": return "semTitulo";
+    case "Verba diferente": return "verba";
+    case "Sem baixa no RH": return "semBaixa";
+    default: return "outros";
+  }
+}
+
+export function filtrarAdicionais(
+  todas: Linha[], filtro: { mes?: string; verba?: Verba | ""; motivo?: MotivoPendente | ""; pendentes?: boolean },
+) {
+  const recorte = todas.filter(l => (!filtro.mes || l.dia.startsWith(filtro.mes)) &&
+    (!filtro.verba || l.verba === filtro.verba));
+  const porMotivo = (Object.keys(motivosPendentes) as MotivoPendente[]).map(chave => ({
+    chave, rotulo: motivosPendentes[chave],
+    ...somarAdicionais(recorte.filter(l => grupoPendencia(l) === chave)),
+  }));
+  const linhas = recorte.filter(l => filtro.motivo ? grupoPendencia(l) === filtro.motivo : !filtro.pendentes || !!l.motivo)
+    .sort((a, b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id));
+  return { linhas, porMotivo, total: somarAdicionais(linhas) };
+}
+
 
 export function somarAdicionais(linhas: Linha[]) {
   const mubi = linhas.reduce((s, x) => s + x.centavos, 0);
@@ -60,6 +97,7 @@ export function apurarAdicionais(
   dados: CaixaMes[],
   pagamentos: Pagamento[],
   soDre: boolean,
+  desligados: ReadonlySet<string> = new Set(),
 ) {
   const porTitulo = new Map<string, Pagamento[]>(), vistos = new Map<string, number>();
   for (const p of pagamentos) {
@@ -74,6 +112,7 @@ export function apurarAdicionais(
     const lido = !futuro && !!caixa;
     const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter((l) => !soDre || l.dre).map((l) => ({
       ...l,
+      desligado: porTitulo.get(l.id)?.some(p => desligados.has(p.colaboradorId)),
       motivo: caixa?.conflitos?.includes(l.id)
         ? "Conferir vínculo"
         : motivo(l, porTitulo.get(l.id) ?? [], (vistos.get(l.id) ?? 0) > 1),

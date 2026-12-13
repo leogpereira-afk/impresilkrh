@@ -22,6 +22,7 @@ import { desligamentoDeHoje, avisoDoDesligamento, podeDesligar } from "@/lib/des
 import { inventarioDaPessoa, resumoDoQueSome, exigeDigitarProva, provaConfere, impedimentoParaApagar, COLECOES_DA_PESSOA } from "@/lib/apagarColaborador";
 import { retratoDaPessoa } from "@/lib/retratoDaPessoa";
 import { registrarAcaoManual, emLote } from "@/lib/auditoria";
+import { tiposContrato } from "@/lib/contratoFolha";
 import type { Colaborador, ContatoEmergencia } from "@/data/types";
 
 const POTENCIAIS = ["Baixo", "Médio", "Alto"];
@@ -586,6 +587,12 @@ export function ColaboradorForm({
         <Campo label="Cidade"><Input value={form.cidade ?? ""} onChange={(e) => set({ cidade: e.target.value })} /></Campo>
         <Campo label="Cônjuge" estado={estadoDe("conjugeNome")}><Input value={form.conjugeNome ?? ""} onChange={(e) => set({ conjugeNome: e.target.value })} /></Campo>
         <Campo label="Telefone do cônjuge"><Input value={form.conjugeTelefone ?? ""} onChange={(e) => set({ conjugeTelefone: e.target.value })} placeholder="(00) 00000-0000" /></Campo>
+        <Campo label="Tipo de contrato" hint="Só o vínculo CLT confirmado gera reservas estimadas.">
+          <Select aria-label="Tipo de contrato" value={form.tipoContrato ?? ""} onChange={(e) => set({ tipoContrato: e.target.value || null })}>
+            <option value="">A confirmar</option>
+            {tiposContrato.map(tipo => <option key={tipo} value={tipo}>{tipo}</option>)}
+          </Select>
+        </Campo>
         <Campo label="Matrícula eSocial" estado={estadoDe("matriculaEsocial")}><Input value={form.matriculaEsocial ?? ""} onChange={(e) => set({ matriculaEsocial: e.target.value })} /></Campo>
         <Campo label="Vale-transporte">
           <label className="flex h-[42px] items-center gap-2 text-sm text-slate-600">

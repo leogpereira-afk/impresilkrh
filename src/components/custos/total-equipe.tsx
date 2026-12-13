@@ -78,7 +78,7 @@ export function TotalEquipe({
             </button>
             <p className="mt-1 text-xs text-slate-500">
               {comEncargos
-                ? `Pago ${formatBRL(resumo.pago)} + provisões ${formatBRL(resumo.provisoes)} (FGTS 8%, 13º e férias sobre ${formatBRL(resumo.base)}). Não é o custo patronal completo.`
+                ? `Pago ${formatBRL(resumo.pago)} + reservas CLT de ${formatBRL(resumo.provisoes - resumo.fgtsLancado)} sobre ${formatBRL(resumo.base)}${resumo.fgtsLancado ? ` + FGTS registrado de ${formatBRL(resumo.fgtsLancado)}` : ""}. INSS patronal, RAT/FAP e Terceiros não estão incluídos.`
                 : `Pago às pessoas. FGTS e INSS lançados ficam fora — são custo da empresa.`}
               {resumo.emAberto > 0.005 && (
                 <> <strong className="font-semibold text-amber-700">{formatBRL(resumo.emAberto)} ainda em aberto no ERP</strong> — fora dos totais acima; ainda não saiu do caixa.</>
@@ -86,7 +86,7 @@ export function TotalEquipe({
             </p>
             <div className="mt-3 rh-stats">
               <StatCard label="Pago à equipe" value={formatBRL(resumo.pago)} icon={<Users className="h-4 w-4" />} accent="blue" onClick={resumo.pessoas ? () => onAbrirMes?.(resumo.competencia) : undefined} />
-              <StatCard label="Provisões" value={formatBRL(resumo.provisoes)} icon={<PiggyBank className="h-4 w-4" />} accent="gold" hint={`sobre ${formatBRL(resumo.base)}`} title="Provisão do mês: FGTS, 13º e férias sobre a base, mais o FGTS lançado de verdade. Quanto SEPARAR por mês para os acertos está na aba Encargos estimados — lá o mês pela metade vale pela média, então os dois números não são o mesmo." />
+              <StatCard label="Reservas CLT" value={formatBRL(resumo.provisoes - resumo.fgtsLancado)} icon={<PiggyBank className="h-4 w-4" />} accent="gold" hint={`sobre ${formatBRL(resumo.base)}`} title="FGTS, 13º e férias estimados sobre salários e adiantamentos CLT. FGTS já registrado entra à parte no total." />
               <StatCard label="Média por pessoa" value={formatBRL(resumo.pessoas > 0 ? principal / resumo.pessoas : 0)} icon={<TrendingUp className="h-4 w-4" />} accent="brand" hint={`${resumo.pessoas} pessoa(s)`} onClick={resumo.pessoas ? () => onAbrirMes?.(resumo.competencia) : undefined} />
             </div>
             {pessoaNome && pessoaPeso !== null && (

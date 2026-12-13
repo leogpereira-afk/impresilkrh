@@ -86,12 +86,14 @@ export function HistoricoMensal({
         />
       </div>
 
-      <BarrasVerticais
-        data={dados}
-        moeda
-        altura={altura}
-        onItemClick={onSelecionar ? (nome) => { const l = r.linhas.find((x) => compLabel(x.competencia) === nome); if (l) onSelecionar(l.competencia); } : undefined}
-      />
+      <div className="min-w-0 overflow-x-clip">
+        <BarrasVerticais
+          data={dados}
+          moeda
+          altura={altura}
+          onItemClick={onSelecionar ? (nome) => { const l = r.linhas.find((x) => compLabel(x.competencia) === nome); if (l) onSelecionar(l.competencia); } : undefined}
+        />
+      </div>
 
       {/* A descrição sr-only deve ficar contida nesta rolagem, não posicionada no main. */}
       <div className="relative max-w-full overflow-x-auto rounded-xl border border-slate-200/70">

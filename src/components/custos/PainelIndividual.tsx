@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/misc";
+import { contratoDaFicha } from "@/lib/contratoFolha";
 import type { Colaborador, Pagamento } from "@/data/types";
 import { idDaPessoa } from "@/lib/identidade";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
@@ -118,6 +119,7 @@ function Pessoa(props: Props) {
     fechar();
   };
   const adm = pessoa?.dataAdmissao;
+  const vinculo = contratoDaFicha(pessoa, props.situacao);
   return (
     <header className="pi-person pi-paper">
       <div className="pi-profile">
@@ -128,6 +130,9 @@ function Pessoa(props: Props) {
               ? <Link to={"/colaboradores/" + pessoa.id}>{pessoa.nome}</Link>
               : <b>Selecione uma pessoa</b>}
             {pessoa && <span className="pi-id">ID {idDaPessoa(pessoa) ?? "a conferir"}</span>}
+            {pessoa && <span className="pi-contract" data-pendente={vinculo === "A confirmar"}>
+              <span className="sr-only">Contrato </span>{vinculo}
+            </span>}
             {props.foraDoQuadro && <small>{props.situacao || "Fora do quadro"}</small>}
           </div>
           <p>
@@ -650,6 +655,7 @@ export function PainelIndividual(props: Props) {
     base,
     hoje,
   ]);
+  const contrato = contratoDaFicha(pessoa, props.situacao);
   const d = useMemo(
     () =>
       indicadores(
@@ -657,8 +663,9 @@ export function PainelIndividual(props: Props) {
         valido ? { inicio: intervalo.inicio, fim: intervalo.fim } : { inicio: agora, fim: agora },
         base,
         hoje,
+        contrato,
       ),
-    [fonte, intervalo.inicio, intervalo.fim, base, hoje, valido, agora],
+    [fonte, intervalo.inicio, intervalo.fim, base, hoje, valido, agora, contrato],
   );
   const opcoes = empresa ? custos : ganhos;
   const ativos: Grupo[] = horas ? ["adicionais"] : filtro.length ? filtro : opcoes;
@@ -741,7 +748,7 @@ export function PainelIndividual(props: Props) {
                       limpar();
                     }}
                   >
-                    <BriefcaseBusiness />Custo com impostos
+                    <BriefcaseBusiness />Custo + reservas
                   </button>
                 </div>
                 <div className="pi-line pi-basis">
@@ -777,6 +784,23 @@ export function PainelIndividual(props: Props) {
                 )
                 : (
                   <>
+                    {empresa && (
+                      <section className="pi-estimativa" aria-label="Composição do custo">
+                        <h3>Custo registrado + Reservas estimadas (CLT)</h3>
+                        {d.itens.length > 0 && (
+                          <dl>
+                            <div><dt>Custo registrado</dt><dd>{dinheiro(total.custo)}</dd></div>
+                            <div><dt>Reservas CLT</dt><dd>{formatBRL(d.provisoes.total)}</dd></div>
+                            <div><dt>Estimativa do período</dt><dd>{dinheiro(d.custoComReservas)}</dd></div>
+                          </dl>
+                        )}
+                        <p>{contrato === "A confirmar"
+                          ? "Sem reservas. Confirme o tipo de contrato em Editar colaborador."
+                          : contrato !== "CLT" ? "Sem reservas CLT para este vínculo."
+                          : "Base CLT de " + formatBRL(d.provisoes.bruto) + " em salários e adiantamentos. FGTS de 8%, 13º de 1/12 e férias de 1/12 com 1/3."}</p>
+                        <p>INSS patronal, RAT/FAP e Terceiros não estão incluídos. O gráfico mostra apenas os valores registrados.</p>
+                      </section>
+                    )}
                     <div className="pi-grid" aria-live="polite">
                       <div className="pi-hero">
                         <span>{empresa ? "Custo registrado" : "Total recebido"}</span>
@@ -836,7 +860,7 @@ export function PainelIndividual(props: Props) {
                             ? "Ver ganhos"
                             : d.semEncargos.length
                             ? "Ver custo parcial"
-                            : "Ver custo com impostos"} <ChevronRight />
+                            : "Ver custo + reservas"} <ChevronRight />
                         </small>
                       </button>
                     </div>
@@ -933,6 +957,12 @@ export function PainelIndividual(props: Props) {
                           : `${d.comDados.length} de ${d.meses.length} meses com recebimento`}
                       </small>
                     </div>
+                    {d.duplicatas > 0 && (
+                      <p className="pi-note pi-copias">
+                        {d.duplicatas} {d.duplicatas === 1 ? "duplicata ignorada" : "duplicatas ignoradas"}.
+                        {" "}Cada título válido entra uma vez no período.
+                      </p>
+                    )}
                     {(haPendencias || motivo.size > 0 || d.semEncargos.length > 0 || d.parcial) &&
                       (
                         <details className="pi-warn">
@@ -1039,7 +1069,7 @@ export function PainelIndividual(props: Props) {
                       </p>
                     </div>
                     <div>
-                      <h4>Reservas estimadas do RH</h4>
+                      <h4>Reservas estimadas (CLT)</h4>
                       {d.provisoes.bruto > 0
                         ? (
                           <>
@@ -1059,7 +1089,9 @@ export function PainelIndividual(props: Props) {
                             </p>
                           </>
                         )
-                        : <p>Sem salário ou adiantamento para estimar as reservas.</p>}
+                        : <p>{contrato === "A confirmar" ? "Vínculo a confirmar. Reservas zeradas até a confirmação de CLT."
+                          : contrato !== "CLT" ? "Este vínculo não gera reservas CLT."
+                          : "Sem salário ou adiantamento para estimar as reservas."}</p>}
                     </div>
                   </div>
                 </details>
