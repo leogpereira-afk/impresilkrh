@@ -9,11 +9,12 @@ import { Lock } from "lucide-react";
 import { PERFIS_CONTRATOS_FREELANCER } from "@/lib/rbac";
 
 import Login from "@/pages/Login";
+import { carregarFicha } from "@/pages/carregarFicha";
 
 // Code-splitting: cada módulo carrega sob demanda (abertura instantânea, bundle enxuto).
 const Painel = lazy(() => import("@/pages/Painel"));
 const Colaboradores = lazy(() => import("@/pages/Colaboradores"));
-const ColaboradorFicha = lazy(() => import("@/pages/ColaboradorFicha"));
+const ColaboradorFicha = lazy(carregarFicha);
 const Organograma = lazy(() => import("@/pages/Organograma"));
 const Carreira = lazy(() => import("@/pages/Carreira"));
 const Cargos = lazy(() => import("@/pages/Cargos"));

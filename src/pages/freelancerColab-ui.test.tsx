@@ -77,6 +77,7 @@ vi.mock("@/lib/colaboradoresPdf", async (orig) => {
 });
 
 import Colaboradores from "./Colaboradores";
+import * as codigoFicha from "./carregarFicha";
 import Freelancers from "./Freelancers";
 
 const CPF_A = "900.001.001-29";
@@ -174,6 +175,52 @@ function telaResponsiva() {
   vi.stubGlobal("matchMedia", (query: string) => query === "(min-width: 640px)" ? media : new EventTarget());
   return (larga: boolean) => act(() => { media.matches = larga; media.dispatchEvent(new Event("change")); });
 }
+
+describe("Abrir uma ficha da lista", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  function pressionar(link: Element, tipo = "mouse", extras: MouseEventInit = {}) {
+    link.dispatchEvent(Object.assign(new MouseEvent("pointerdown", { bubbles: true, ...extras }), {
+      isPrimary: true, pointerType: tipo,
+    }));
+  }
+
+  it("só antecipa o código no clique primário do RH, com rede disponível e sem economia de dados", () => {
+    const preparar = vi.spyOn(codigoFicha, "adiantarCodigoFicha").mockImplementation(() => {});
+    telaResponsiva();
+    montar(<Colaboradores />, "/colaboradores?status=freelancer");
+    const link = tabela().querySelector('a[href^="/colaboradores/"]')!;
+    const contrato = tabela().querySelector('a[href^="/freelancers"]')!;
+    const rede = { onLine: true, connection: { saveData: false, effectiveType: "4g" } };
+    vi.stubGlobal("navigator", rede);
+    link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    pressionar(contrato);
+    pressionar(link, "touch");
+    pressionar(link, "mouse", { button: 2 });
+    pressionar(link, "mouse", { ctrlKey: true });
+    rede.connection.saveData = true;
+    pressionar(link);
+    rede.connection.saveData = false;
+    rede.connection.effectiveType = "3g";
+    pressionar(link);
+    rede.connection.effectiveType = "4g";
+    rede.onLine = false;
+    pressionar(link);
+    expect(preparar).not.toHaveBeenCalled();
+    rede.onLine = true;
+    pressionar(link);
+    expect(preparar).toHaveBeenCalledTimes(1);
+  });
+
+  it("não antecipa para o gestor, mesmo quando ele pode consultar a ficha", () => {
+    const preparar = vi.spyOn(codigoFicha, "adiantarCodigoFicha").mockImplementation(() => {});
+    estado.sessao = { perfil: "GESTOR", colaboradorId: "gestor-ficticio" };
+    telaResponsiva();
+    montar(<Colaboradores />, "/colaboradores?status=freelancer");
+    pressionar(tabela().querySelector('a[href^="/colaboradores/"]')!);
+    expect(preparar).not.toHaveBeenCalled();
+  });
+});
 
 describe("Colaboradores no filtro Freelancer", () => {
   it("a ficha com contrato do mesmo CPF aparece UMA vez, com a tag; os outros contratos ativos em linha própria", () => {

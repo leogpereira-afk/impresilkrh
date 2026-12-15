@@ -1,3 +1,4 @@
+import { adiantarCodigoFicha } from "./carregarFicha";
 import { origemFotoFreelancer } from "@/lib/fotoFreelancer";
 import { useSearchParams } from "react-router-dom";
 import { tituloPago } from "@/lib/mubiPagamentos";
@@ -166,9 +167,20 @@ function useListaCompacta() {
   return compacta;
 }
 
+// Só prepara o código da tela no início de um clique do RH. Sem buscar
+// dados, montar a ficha ou registrar uma consulta antes da navegação.
+function prepararFicha(e: React.PointerEvent<HTMLAnchorElement>) {
+  if (!e.isPrimary || e.pointerType !== "mouse" || e.button !== 0 ||
+      e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || document.hidden || !navigator.onLine) return;
+  const rede = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (rede?.saveData || (rede?.effectiveType && rede.effectiveType !== "4g")) return;
+  adiantarCodigoFicha();
+}
+
 export default function Colaboradores() {
   const compacta = useListaCompacta();
   const sessao = useSessao();
+  const aoPressionarFicha = ehRH(sessao) ? prepararFicha : undefined;
   const toast = useToast();
   const d = useDominio();
   const chaveVista = `rh:colaboradores:vista:${sessao?.colaboradorId ?? "sem-sessao"}`;
@@ -800,7 +812,7 @@ export default function Colaboradores() {
               return (
                 <Link
                   key={c.id}
-                  to={`/colaboradores/${c.id}`}
+                  to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha}
                   className={cn(
                     "flex items-center gap-3 rounded-xl border bg-white p-3 transition hover:shadow-md",
                     urgente ? "border-red-300" : atencao ? "border-amber-300" : "border-slate-200",
@@ -859,7 +871,7 @@ export default function Colaboradores() {
             {experienciaIncoerente.map(({ c, fora }) => (
               <Link
                 key={c.id}
-                to={`/colaboradores/${c.id}`}
+                to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha}
                 className="flex items-center gap-3 rounded-xl border border-orange-200 bg-white p-3 transition hover:shadow-md"
               >
                 <Avatar nome={c.nome} foto={c.fotoDataUrl} size="sm" />
@@ -896,7 +908,7 @@ export default function Colaboradores() {
             {semAdmissao.map((c) => (
               <Link
                 key={c.id}
-                to={`/colaboradores/${c.id}`}
+                to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha}
                 className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 transition hover:shadow-md"
               >
                 <Avatar nome={c.nome} foto={c.fotoDataUrl} size="sm" />
@@ -1129,7 +1141,7 @@ export default function Colaboradores() {
             {direcao.map((c) => (
               <Link
                 key={c.id}
-                to={`/colaboradores/${c.id}`}
+                to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha}
                 className="flex min-h-[44px] items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 transition hover:border-slate-300 hover:shadow-md"
               >
                 <Avatar nome={c.nome} foto={c.fotoDataUrl} size="sm" />
@@ -1154,7 +1166,7 @@ export default function Colaboradores() {
           {visaoLinha === 'custo' && <option value="custo">Custo do mês</option>}
           {visaoLinha === 'comportamental' && <><option value="perfil">Perfil</option><option value="motivacao">Motivação</option></>}
         </Select><button className="btn-outline shrink-0" aria-label="Inverter ordenação" onClick={() => setOrdem({ ...ordem, asc: !ordem.asc })}>{ordem.asc ? 'Crescente' : 'Decrescente'}</button></div>
-        {lista.map(c => <Link key={c.id} to={`/colaboradores/${c.id}`} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+        {lista.map(c => <Link key={c.id} to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
           <div className="flex items-center gap-3"><Avatar nome={c.nome} foto={c.fotoDataUrl} size="sm" /><p className="flex flex-wrap items-center gap-1.5 break-words font-semibold text-slate-800">{c.nome}{contratoPorFicha.has(c.id) && <TagContrato contrato={contratoPorFicha.get(c.id)!} />}</p></div>
           <p className="mt-1 text-sm text-slate-600">{d.nomeCargo(c)} · {d.statusById.get(c.statusId ?? "")?.nome ?? 'Situação não informada'}</p>
           {visaoLinha === 'cadastro' && <p className="mt-1 text-xs text-slate-500">{d.nomeArea(c.areaId)} · {d.nomeNivel(c.nivelId)} · {d.enquadrarColab(c)}</p>}
@@ -1216,7 +1228,7 @@ export default function Colaboradores() {
                   return (
                   <tr key={c.id} className="group transition hover:bg-slate-50/60">
                     <td className="td">
-                      <Link to={`/colaboradores/${c.id}`} className="flex items-center gap-3">
+                      <Link to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha} className="flex items-center gap-3">
                         {/* Contador de POSIÇÃO na lista, não um código da pessoa:
                             ele responde "quantos já conferi e quantos faltam" e
                             acompanha o filtro e a ordenação. Um número fixo por
@@ -1297,7 +1309,7 @@ export default function Colaboradores() {
                     )}
                     <td className="td"><DotBadge label={d.nomeStatus(c.statusId)} cor={d.corStatus(c.statusId)} /></td>
                     <td className="td text-right">
-                      <Link to={`/colaboradores/${c.id}`} className="inline-flex text-slate-300 transition group-hover:text-brand">
+                      <Link to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha} className="inline-flex text-slate-300 transition group-hover:text-brand">
                         <ChevronRight className="h-5 w-5" />
                       </Link>
                     </td>
@@ -1390,7 +1402,7 @@ export default function Colaboradores() {
                               {itens.map((c) => (
                                 <Link
                                   key={c.id}
-                                  to={`/colaboradores/${c.id}`}
+                                  to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha}
                                   className="group flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 transition hover:border-brand/40 hover:bg-slate-50/80 hover:shadow-sm"
                                 >
                                   <Avatar nome={c.nome} foto={c.fotoDataUrl} size="sm" className="h-9 w-9" />
@@ -1474,7 +1486,7 @@ export default function Colaboradores() {
                 {itens.map((c) => (
                   <li key={c.id}>
                     <Link
-                      to={`/colaboradores/${c.id}`}
+                      to={`/colaboradores/${c.id}`} onPointerDown={aoPressionarFicha}
                       onClick={() => setVerNomes(false)}
                       className="block truncate rounded-md px-2 py-1 text-sm text-slate-700 transition hover:bg-slate-50 hover:text-brand"
                     >
