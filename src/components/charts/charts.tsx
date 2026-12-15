@@ -1,65 +1,4 @@
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Cell,
-  PieChart,
-  Pie,
-  Legend,
-  CartesianGrid,
-} from "recharts";
-import { useTemaEscuro } from "@/lib/tema";
-
-const fmtBRLCompacto = (v: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1 }).format(v);
-const fmtBRL = (v: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v);
-
-// No tema escuro, cores muito escuras (ex.: navy #16334f) somem sobre o fundo.
-// Clareia preservando a matiz (escala de brilho) quando a cor é escura.
-function corGrafico(hex: string, escuro: boolean): string {
-  if (!escuro) return hex;
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  let r = (n >> 16) & 255;
-  let g = (n >> 8) & 255;
-  let b = n & 255;
-  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  if (L >= 120) return hex; // já tem brilho suficiente
-  const fator = Math.min(3.4, 150 / Math.max(L, 28));
-  r = Math.min(255, Math.round(r * fator));
-  g = Math.min(255, Math.round(g * fator));
-  b = Math.min(255, Math.round(b * fator));
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
-}
-
-// Paleta de eixos/grade/tooltip/legenda conforme o tema.
-function useEstiloGrafico() {
-  const escuro = useTemaEscuro();
-  return {
-    escuro,
-    tick: escuro ? "#94a3b8" : "#64748b",
-    grade: escuro ? "rgba(255,255,255,0.08)" : "#eef2f7",
-    eixo: escuro ? "rgba(255,255,255,0.16)" : "#e2e8f0",
-    cursor: escuro ? "rgba(255,255,255,0.07)" : "#f1f5f9",
-    legenda: escuro ? "#cbd5e1" : "#475569",
-    tooltip: {
-      contentStyle: {
-        borderRadius: 8,
-        border: escuro ? "1px solid rgba(255,255,255,0.14)" : "1px solid #e2e8f0",
-        background: escuro ? "#1b2536" : "#ffffff",
-        fontSize: 12,
-        boxShadow: escuro ? "0 8px 20px -6px rgba(0,0,0,0.6)" : "0 4px 12px -2px rgba(15,34,54,0.12)",
-      },
-      labelStyle: { color: escuro ? "#e8eef6" : "#0f2236" },
-      itemStyle: { color: escuro ? "#cbd5e1" : "#475569" },
-    },
-  };
-}
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 /* GRÁFICO SEM DADO VIRA UMA LINHA (26/09/2026).
  * Medição das 45 telas do RH: "Clima por setor" e "Risco de saída" com 405px
@@ -88,169 +27,87 @@ export function GraficoVazio({ texto = "Sem dados para mostrar." }: { texto?: st
   );
 }
 
-export function BarrasVerticais({
-  data,
-  cor = "#16334f",
-  altura = 260,
-  moeda = false,
-  onItemClick,
-  vazio,
-}: {
-  data: { nome: string; valor: number }[];
-  cor?: string;
-  altura?: number;
-  moeda?: boolean;
-  onItemClick?: (nome: string) => void;
-  /** Frase quando não há o que desenhar. */
-  vazio?: string;
+type Biblioteca = typeof import("./desenhos");
+type Simples = ComponentProps<Biblioteca["BarrasVerticais"]>;
+type Duplas = ComponentProps<Biblioteca["BarrasDuplas"]>;
+
+const numero = new Intl.NumberFormat("pt-BR");
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+function valor(n: number, moeda = false) {
+  return Number.isFinite(n) ? (moeda ? brl : numero).format(n) : "sem valor";
+}
+
+// A ficha abre no resumo, sem importar o Recharts da aba financeira.
+// No painel, cards fechados e gráficos fora da tela também podem esperar.
+function Grafico({ dados, desenhar }: {
+  dados: Simples | Duplas;
+  desenhar: (graficos: Biblioteca) => ReactNode;
 }) {
-  const t = useEstiloGrafico();
-  if (!temAlgumValor(data.map((d) => d.valor))) return <GraficoVazio texto={textoVazio(data.length, vazio)} />;
+  const local = useRef<HTMLDivElement>(null);
+  const [graficos, setGraficos] = useState<Biblioteca | null>(null);
+  const [erro, setErro] = useState(false);
+  const temDados = "serieA" in dados
+    ? temAlgumValor(dados.data.flatMap(d => [d.a, d.b]))
+    : temAlgumValor(dados.data.map(d => d.valor));
+
+  useEffect(() => {
+    if (!temDados || graficos || !local.current) return;
+    let ativo = true;
+    const carregar = () => {
+      import("./desenhos").then(m => { if (ativo) setGraficos(m); })
+        .catch(() => { if (ativo) setErro(true); });
+    };
+    const observador = typeof IntersectionObserver === "undefined" ? null :
+      new IntersectionObserver(entradas => {
+        if (!entradas.some(e => e.isIntersecting)) return;
+        observador?.disconnect();
+        carregar();
+      }, { rootMargin: "240px 0px" });
+    if (observador) observador.observe(local.current);
+    else carregar();
+    return () => { ativo = false; observador?.disconnect(); };
+  }, [temDados, graficos]);
+
+  if (!temDados) return <GraficoVazio texto={textoVazio(dados.data.length, dados.vazio)} />;
+  if (graficos) return desenhar(graficos);
+
+  // Impressão antes de rolar e queda da rede ainda permitem consultar os valores.
+  const valores = "serieA" in dados
+    ? dados.data.map(d => d.nome + ": " + dados.serieA.nome + " " + valor(d.a) + ", " + dados.serieB.nome + " " + valor(d.b))
+    : dados.data.map(d => d.nome + ": " + valor(d.valor, dados.moeda));
+  // O navegador pode conservar a falha de um módulo até a página ser reaberta.
+  // Não recarregar automaticamente e arriscar perder uma edição em andamento.
+  if (erro) return (
+    <div className="space-y-2 text-sm">
+      <p role="status" className="text-slate-600 print:hidden">O gráfico não carregou. Consulte os valores abaixo.</p>
+      <ul className="divide-y divide-slate-100">
+        {valores.map((linha, i) => (
+          <li key={i} className="py-1">
+            {dados.onItemClick
+              ? <button type="button" className="min-h-10 text-left text-brand underline" onClick={() => dados.onItemClick?.(dados.data[i].nome)}>{linha}</button>
+              : linha}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
   return (
-    <ResponsiveContainer width="100%" height={altura}>
-      <BarChart
-        data={data}
-        margin={{ top: 8, right: 8, left: moeda ? 8 : -16, bottom: 0 }}
-        onClick={onItemClick ? (e: { activeLabel?: string | number }) => e?.activeLabel != null && onItemClick(String(e.activeLabel)) : undefined}
-        className={onItemClick ? "cursor-pointer" : undefined}
-      >
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={t.grade} />
-        <XAxis
-          dataKey="nome"
-          tick={{ fontSize: 11, fill: t.tick }}
-          tickLine={false}
-          axisLine={{ stroke: t.eixo }}
-          interval={0}
-          angle={data.length > 5 ? -20 : 0}
-          textAnchor={data.length > 5 ? "end" : "middle"}
-          height={data.length > 5 ? 60 : 30}
-        />
-        <YAxis
-          tick={{ fontSize: 11, fill: t.tick }}
-          tickLine={false}
-          axisLine={false}
-          allowDecimals={false}
-          width={moeda ? 64 : undefined}
-          tickFormatter={moeda ? (v) => fmtBRLCompacto(Number(v)) : undefined}
-        />
-        <Tooltip
-          {...t.tooltip}
-          cursor={{ fill: t.cursor }}
-          formatter={moeda ? (v) => [fmtBRL(Number(v)), "Valor"] as [string, string] : undefined}
-        />
-        <Bar dataKey="valor" fill={corGrafico(cor, t.escuro)} radius={[6, 6, 0, 0]} maxBarSize={48} />
-      </BarChart>
-    </ResponsiveContainer>
+    <div ref={local} className="text-sm text-slate-600">
+      <div role="status" className="grid place-items-center print:hidden" style={{height: dados.altura ?? 260}}>Carregando gráfico…</div>
+      <p className="sr-only print:not-sr-only">{valores.join(" · ")}</p>
+    </div>
   );
 }
 
-export function BarrasDuplas({
-  data,
-  serieA,
-  serieB,
-  altura = 260,
-  onItemClick,
-  vazio,
-}: {
-  data: { nome: string; a: number; b: number }[];
-  serieA: { nome: string; cor: string };
-  serieB: { nome: string; cor: string };
-  altura?: number;
-  onItemClick?: (nome: string) => void;
-  vazio?: string;
-}) {
-  const t = useEstiloGrafico();
-  if (!temAlgumValor(data.flatMap((d) => [d.a, d.b]))) return <GraficoVazio texto={textoVazio(data.length, vazio)} />;
-  return (
-    <ResponsiveContainer width="100%" height={altura}>
-      <BarChart
-        data={data}
-        margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-        onClick={onItemClick ? (e: { activeLabel?: string | number }) => e?.activeLabel != null && onItemClick(String(e.activeLabel)) : undefined}
-        className={onItemClick ? "cursor-pointer" : undefined}
-      >
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={t.grade} />
-        <XAxis dataKey="nome" tick={{ fontSize: 11, fill: t.tick }} tickLine={false} axisLine={{ stroke: t.eixo }} />
-        <YAxis tick={{ fontSize: 11, fill: t.tick }} tickLine={false} axisLine={false} allowDecimals={false} />
-        <Tooltip {...t.tooltip} cursor={{ fill: t.cursor }} />
-        <Legend iconType="circle" formatter={(v) => <span style={{ fontSize: 12, color: t.legenda }}>{v}</span>} />
-        <Bar dataKey="a" name={serieA.nome} fill={corGrafico(serieA.cor, t.escuro)} radius={[4, 4, 0, 0]} maxBarSize={28} />
-        <Bar dataKey="b" name={serieB.nome} fill={corGrafico(serieB.cor, t.escuro)} radius={[4, 4, 0, 0]} maxBarSize={28} />
-      </BarChart>
-    </ResponsiveContainer>
-  );
+export function BarrasVerticais(props: Simples) {
+  return <Grafico dados={props} desenhar={g => <g.BarrasVerticais {...props} />} />;
 }
-
-export function BarrasColoridas({
-  data,
-  altura = 260,
-  onItemClick,
-  vazio,
-}: {
-  data: { nome: string; valor: number; cor: string }[];
-  altura?: number;
-  onItemClick?: (nome: string) => void;
-  vazio?: string;
-}) {
-  const t = useEstiloGrafico();
-  if (!temAlgumValor(data.map((d) => d.valor))) return <GraficoVazio texto={textoVazio(data.length, vazio)} />;
-  return (
-    <ResponsiveContainer width="100%" height={altura}>
-      <BarChart
-        data={data}
-        margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-        onClick={onItemClick ? (e: { activeLabel?: string | number }) => e?.activeLabel != null && onItemClick(String(e.activeLabel)) : undefined}
-        className={onItemClick ? "cursor-pointer" : undefined}
-      >
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={t.grade} />
-        <XAxis dataKey="nome" tick={{ fontSize: 11, fill: t.tick }} tickLine={false} axisLine={{ stroke: t.eixo }} />
-        <YAxis tick={{ fontSize: 11, fill: t.tick }} tickLine={false} axisLine={false} allowDecimals={false} />
-        <Tooltip {...t.tooltip} cursor={{ fill: t.cursor }} />
-        <Bar dataKey="valor" radius={[6, 6, 0, 0]} maxBarSize={56}>
-          {data.map((d, i) => (
-            <Cell key={i} fill={corGrafico(d.cor, t.escuro)} />
-          ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
-  );
+export function BarrasDuplas(props: Duplas) {
+  return <Grafico dados={props} desenhar={g => <g.BarrasDuplas {...props} />} />;
 }
-
-export function Rosca({
-  data,
-  altura = 260,
-  onItemClick,
-  vazio,
-}: {
-  data: { nome: string; valor: number; cor: string }[];
-  altura?: number;
-  onItemClick?: (nome: string) => void;
-  vazio?: string;
-}) {
-  const t = useEstiloGrafico();
-  if (!temAlgumValor(data.map((d) => d.valor))) return <GraficoVazio texto={textoVazio(data.length, vazio)} />;
-  return (
-    <ResponsiveContainer width="100%" height={altura}>
-      <PieChart>
-        <Pie
-          data={data}
-          dataKey="valor"
-          nameKey="nome"
-          cx="50%"
-          cy="50%"
-          innerRadius={58}
-          outerRadius={88}
-          paddingAngle={2}
-          onClick={onItemClick ? (d: { nome?: string }) => d?.nome && onItemClick(d.nome) : undefined}
-          className={onItemClick ? "cursor-pointer" : undefined}
-        >
-          {data.map((d, i) => (
-            <Cell key={i} fill={corGrafico(d.cor, t.escuro)} stroke={t.escuro ? "#151e2e" : "#ffffff"} />
-          ))}
-        </Pie>
-        <Tooltip {...t.tooltip} />
-        <Legend verticalAlign="bottom" height={36} iconType="circle" formatter={(v) => <span style={{ fontSize: 12, color: t.legenda }}>{v}</span>} />
-      </PieChart>
-    </ResponsiveContainer>
-  );
+export function BarrasColoridas(props: ComponentProps<Biblioteca["BarrasColoridas"]>) {
+  return <Grafico dados={props} desenhar={g => <g.BarrasColoridas {...props} />} />;
+}
+export function Rosca(props: ComponentProps<Biblioteca["Rosca"]>) {
+  return <Grafico dados={props} desenhar={g => <g.Rosca {...props} />} />;
 }

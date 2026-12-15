@@ -20,14 +20,17 @@ const SRC: Record<string, string> = {
 export function Logo({
   className,
   variant = "color",
+  loading,
 }: {
   className?: string;
   variant?: "color" | "white" | "black" | "light" | "dark";
   showTagline?: boolean;
+  loading?: "eager" | "lazy";
 }) {
   return (
     <img
       src={SRC[variant] ?? logoColor}
+      loading={loading}
       alt="Impresilk · Soluções Visuais"
       draggable={false}
       className={cn("h-9 w-auto max-w-full select-none object-contain", className)}

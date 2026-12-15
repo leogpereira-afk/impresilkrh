@@ -34,7 +34,7 @@ export default function Login() {
     <div className="flex min-h-screen flex-col bg-white lg:flex-row">
       {/* Apresentação */}
       <div className="relative hidden flex-1 flex-col justify-between overflow-hidden bg-gradient-to-br from-brand-ink via-brand to-brand-light p-14 text-white lg:flex">
-        <Logo variant="white" className="h-14 w-auto max-w-[280px] self-start object-contain animate-fade-in" />
+        <Logo variant="white" loading="lazy" className="h-14 w-auto max-w-[280px] self-start object-contain animate-fade-in" />
         <div className="max-w-md animate-slide-up">
           <p className="text-[2.6rem] font-semibold leading-[1.08] tracking-tight">
             Gestão de pessoas, centralizada e sob controle.

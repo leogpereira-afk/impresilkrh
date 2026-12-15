@@ -1049,27 +1049,43 @@ registrarPosImport((colecoes) => {
 });
 if (temWindow) {
   const ativo = () => syncHabilitado() && navigator.onLine;
-  const ciclo = () => {
+  const ciclo = (lerDados = true) => {
     if (!ativo()) return;
     void (async () => { for (const nome of lerMassa()) await enviarColecao(nome); })();
     void trySync().then(() => reenviarAnexosPendentes());
-    void pull();
+    if (lerDados) void pull();
     // A config também anda no ciclo: o que ficou sujo sobe (offline, aba
     // fechada cedo) e o que outro aparelho mudou desce — antes só descia ao
     // abrir, e um aparelho aberto o dia inteiro nunca via o tipo novo.
-    void subirConfigSuja().then(() => puxarConfig());
+    const contexto = contextoDoUsuario();
+    const epoca = epocaDados;
+    void subirConfigSuja().then(() => {
+      if (ativo() && contexto === contextoDoUsuario() && epoca === epocaDados) return puxarConfig();
+    });
   };
   ciclo(); // ao abrir
-  void puxarConfig(); // config da empresa desce uma vez, ao abrir
   window.addEventListener("online", () => { recalcStatus(); ciclo(); });
   window.addEventListener("impresilk:edicao-confirmada", () => { recalcStatus(); ciclo(); });
   window.addEventListener("offline", () => recalcStatus());
   // Logou → baixa a base completa. Zera a revisão memorizada, senão o pull
   // restrito de antes do login faria o app achar que já está em dia.
-  window.addEventListener("impresilk:autenticado", () => { epocaDados++; financeiro = null; zerarRev(); recalcStatus(); ciclo(); void puxarConfig(); if (!financeiro) ouvintes.forEach(cb => cb()); });
+  window.addEventListener("impresilk:autenticado", () => { epocaDados++; financeiro = null; zerarRev(); recalcStatus(); ciclo(); if (!financeiro) ouvintes.forEach(cb => cb()); });
   window.addEventListener("impresilk:sessao-encerrada", () => { epocaDados++; financeiro = null; if (cfgTimer) clearTimeout(cfgTimer); recalcStatus(); ouvintes.forEach(cb => cb()); });
-  window.addEventListener("focus", () => { if (ativo()) void pull(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") ciclo(); });
+  // Ao voltar à aba, o navegador pode emitir os dois sinais em qualquer ordem.
+  // Só juntar leituras desse par. Envios, login, reconexão e edições têm
+  // gatilhos próprios e não esperam. Uma nova sessão nunca reutiliza o sinal.
+  let retorno: { em: number; epoca: number; contexto: string; foco: boolean } | undefined;
+  function aoVoltar(foco: boolean) {
+    if (document.visibilityState !== "visible" || !ativo()) { retorno = undefined; return; }
+    const em = performance.now(), contexto = contextoDoUsuario();
+    const par = retorno && retorno.foco !== foco && retorno.epoca === epocaDados &&
+      retorno.contexto === contexto && em - retorno.em < 200;
+    retorno = par ? undefined : { em, epoca: epocaDados, contexto, foco };
+    if (!foco) ciclo(!par);
+    else if (!par) void pull();
+  }
+  window.addEventListener("focus", () => aoVoltar(true));
+  document.addEventListener("visibilitychange", () => aoVoltar(false));
   // Poll leve só com a aba visível (≈ a cada 20s) — sensação de tempo real sem gastar créditos à toa.
   setInterval(() => { if (ativo() && document.visibilityState === "visible") ciclo(); }, 20_000);
 }

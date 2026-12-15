@@ -1,7 +1,7 @@
 import { origemFotoFreelancer } from "@/lib/fotoFreelancer";
 import { useSearchParams } from "react-router-dom";
 import { tituloPago } from "@/lib/mubiPagamentos";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Plus, Users, ChevronRight, ChevronDown, Building2, LayoutGrid, Rows3, ArrowDownAZ, Download, FileDown, FileText, UserCheck, HeartPulse, Hourglass, CalendarOff, AlertTriangle, Handshake } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
@@ -114,7 +114,7 @@ function ThOrdenavel({
 }) {
   const ativo = ordem.campo === campo;
   return (
-    <th className={cn("th", className)}>
+    <th className={cn("th", className)} aria-sort={ativo ? (ordem.asc ? "ascending" : "descending") : undefined}>
       <button
         type="button"
         // Clicar de novo na mesma coluna inverte; em outra, começa crescente.
@@ -131,7 +131,43 @@ function ThOrdenavel({
   );
 }
 
+// A lista de cartões e a tabela nunca precisam existir ao mesmo tempo.
+// A largura segue o sm do Tailwind, inclusive ao girar o celular.
+function useListaCompacta() {
+  const [media] = useState(() => window.matchMedia?.("(min-width: 640px)"));
+  const [compacta, setCompacta] = useState(() => media ? !media.matches : window.innerWidth < 640);
+  const foco = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const atualizar = () => {
+      const proxima = media ? !media.matches : window.innerWidth < 640;
+      if (proxima === compacta) return;
+      const atual = document.activeElement;
+      if (atual?.closest("[data-lista-pessoas]")) {
+        foco.current = atual.closest("a")?.getAttribute("href") ?? "ordem";
+      }
+      setCompacta(proxima);
+    };
+    const alvo = typeof media?.addEventListener === "function" ? media : window;
+    const evento = alvo === window ? "resize" : "change";
+    alvo.addEventListener(evento, atualizar);
+    return () => alvo.removeEventListener(evento, atualizar);
+  }, [compacta, media]);
+
+  useLayoutEffect(() => {
+    const destino = foco.current;
+    foco.current = null;
+    if (!destino) return;
+    const lista = document.querySelector("[data-lista-pessoas]");
+    const item = destino === "ordem"
+      ? lista?.querySelector<HTMLElement>("select, th[aria-sort] button")
+      : Array.from(lista?.querySelectorAll("a") ?? []).find(a => a.getAttribute("href") === destino);
+    item?.focus();
+  }, [compacta]);
+  return compacta;
+}
+
 export default function Colaboradores() {
+  const compacta = useListaCompacta();
   const sessao = useSessao();
   const toast = useToast();
   const d = useDominio();
@@ -1111,7 +1147,7 @@ export default function Colaboradores() {
         </section>
       )}
 
-      {!semLinhas && visao === 'lista' && <div className="grid gap-2 sm:hidden" aria-label="Pessoas encontradas">
+      {compacta && !semLinhas && visao === 'lista' && <div data-lista-pessoas role="region" className="grid gap-2" aria-label="Pessoas encontradas">
         <div className="flex gap-2"><Select aria-label="Ordenar pessoas" value={ordem.campo} onChange={e => setOrdem({ ...ordem, campo: e.target.value as CampoOrdem })}>
           <option value="nome">Nome</option><option value="status">Situação</option>
           {visaoLinha === 'cadastro' && <><option value="area">Área</option><option value="nivel">Nível</option><option value="tempo">Tempo de casa</option><option value="enquadramento">Enquadramento</option></>}
@@ -1141,10 +1177,10 @@ export default function Colaboradores() {
           description={direcao.length ? "Só a Direção, acima, bate com a busca." : "Ajuste a busca ou os filtros."}
           icon={<Users className="h-8 w-8" />}
         />
-      ) : visao === "lista" ? (
-        <Card className="hidden overflow-hidden sm:block">
+      ) : visao === "lista" ? !compacta && (
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table data-lista-pessoas aria-label="Lista de colaboradores" className="w-full">
               <thead className="border-b border-slate-100 bg-slate-50/50">
                 <tr>
                   <ThOrdenavel campo="nome" ordem={ordem} setOrdem={setOrdem}>Colaborador</ThOrdenavel>

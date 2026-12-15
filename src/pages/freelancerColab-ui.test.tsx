@@ -145,6 +145,7 @@ afterEach(() => {
   el.remove();
   document.body.innerHTML = "";
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 /* A chave nova a cada montagem força o roteador a nascer de novo: o
@@ -168,8 +169,15 @@ const cardFreelancer = () =>
 const totalNaEmpresa = () =>
   [...el.querySelectorAll("p")].find((p) => /pessoas? na empresa hoje/.test(p.textContent ?? "") && p.querySelector("strong"))!.textContent!;
 
+function telaResponsiva() {
+  const media = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal("matchMedia", (query: string) => query === "(min-width: 640px)" ? media : new EventTarget());
+  return (larga: boolean) => act(() => { media.matches = larga; media.dispatchEvent(new Event("change")); });
+}
+
 describe("Colaboradores no filtro Freelancer", () => {
   it("a ficha com contrato do mesmo CPF aparece UMA vez, com a tag; os outros contratos ativos em linha própria", () => {
+    const mudar = telaResponsiva();
     montar(<Colaboradores />, "/colaboradores?status=freelancer");
     const t = tabela();
     expect(vezes(t, "Alfa Freelancer Fictício")).toBe(1);
@@ -186,10 +194,18 @@ describe("Colaboradores no filtro Freelancer", () => {
     expect(beta.textContent).not.toContain("CPF pendente");
     expect(linhaCom("Épsilon Instalador Fictício")!.textContent).toContain("CPF pendente");
 
-    // A lista do celular diz o mesmo, sem duplicar a pessoa.
+    // Ao redimensionar, mantém filtro, foco e conteúdo, sem montar duas listas.
+    expect(el.querySelector('[aria-label="Pessoas encontradas"]')).toBeNull();
+    beta.querySelector("a")!.focus();
+    mudar(false);
+    expect(tabela()).toBeNull();
+    expect(document.activeElement?.getAttribute("href")).toBe("/freelancers?contrato=k-b");
     const celular = el.querySelector('[aria-label="Pessoas encontradas"]')!;
     expect(vezes(celular, "Alfa Freelancer Fictício")).toBe(1);
     expect(celular.textContent).toContain("Beta Instalador Fictício");
+    mudar(true);
+    expect(document.activeElement?.getAttribute("href")).toBe("/freelancers?contrato=k-b");
+    expect(linhaCom(kB.nome)).toBeTruthy();
   });
 
   it("contrato encerrado e contrato vencido não aparecem", () => {
@@ -451,9 +467,11 @@ describe("foto do freelancer nas telas conectadas", () => {
     expect(el.querySelector(`button[aria-label="Foto de ${kA.nome}"]`)).not.toBeNull();
   });
   it("contrato sem ficha exibe a mesma foto na tabela e na lista do celular", () => {
+    const mudar = telaResponsiva();
     estado.colecoes.freelancers = CONTRATOS.map(c => c.id === kB.id ? { ...c, fotoDataUrl: foto } : c);
     montar(<Colaboradores />, "/colaboradores?status=freelancer");
     expect(linhaCom(kB.nome)?.querySelector("img")?.src).toBe(foto);
+    mudar(false);
     expect(el.querySelector('[aria-label="Pessoas encontradas"] img[alt="Beta Instalador Fictício"]')?.getAttribute("src")).toBe(foto);
   });
 });
