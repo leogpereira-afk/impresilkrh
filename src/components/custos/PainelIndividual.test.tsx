@@ -138,3 +138,39 @@ it("sinaliza falta de encargos e separa direção", () => {
   expect(el.querySelector(".pi-chart")).toBeNull();
   expect(texto(".pi-note")).toContain("Pagamentos societários");
 });
+
+it("discrimina o 13º pago por parcela, uma única vez no recebido e separado da estimativa CLT", () => {
+  const parcela = { ...pagamentos[0], tipo: "13º Salário", id: "parcela-a", valor: 8.10 };
+  render(ficha, [...pagamentos, parcela, { ...parcela },
+    { ...parcela, id: "parcela-b", valor: 3.25, pagoEm: "2026-03-02" },
+    { ...parcela, id: "pendente", statusErp: "ABERTO" },
+    { ...parcela, id: "de-outra-ficha", colaboradorId: outra.id },
+    { ...parcela, id: "outra-verba", tipo: "Outros", valor: 2 },
+  ]);
+  const decimo = '[aria-label="13º salário pago"]';
+  expect(texto(decimo)).toContain("R$ 11,35");
+  expect(texto(decimo)).toContain("04/02/2026");
+  expect(texto(decimo)).toContain("R$ 8,10");
+  expect(texto(decimo)).toContain("02/03/2026");
+  expect(texto(decimo)).toContain("R$ 3,25");
+  expect(texto(".pi-hero strong")).toBe("R$ 24,35");
+  expect(texto(".pi-insights")).toContain("Outras verbas sem o 13ºR$ 2,00");
+  clicar(decimo + " button");
+  expect(el.querySelectorAll("dialog article")).toHaveLength(2);
+  expect(texto("dialog h3")).toBe("R$ 11,35");
+  clicar('[aria-label="Fechar lançamentos"]');
+  clicar(".pi-view button", "Custo + reservas");
+  expect(texto(".pi-hero strong")).toBe("R$ 28,35");
+  expect(texto(".pi-estimativa div:nth-child(2) dd")).toBe("R$ 0,27");
+  expect(texto(".pi-reserve")).toContain("13º estimado");
+  clicar(".pi-period button", "Mensal");
+  expect(el.querySelector(decimo)).toBeNull();
+  const mes = el.querySelector<HTMLSelectElement>('[aria-label="Escolher período"]')!;
+  act(() => { mes.value = "2026-01"; mes.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(el.querySelector(decimo)).toBeNull();
+  const criterio = el.querySelector<HTMLSelectElement>('[aria-label="Critério do período"]')!;
+  act(() => { criterio.value = "competencia"; criterio.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(texto(decimo)).toContain("R$ 11,35");
+  render(outra);
+  expect(el.querySelector(decimo)).toBeNull();
+});

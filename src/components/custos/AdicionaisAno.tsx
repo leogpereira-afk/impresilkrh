@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import type { Pagamento } from "@/data/types";
+import { Avatar } from "@/components/ui/misc";
+import type { Colaborador, Pagamento } from "@/data/types";
+import { ehManual, idMubiDe } from "@/lib/custos";
+import { idDaPessoa } from "@/lib/identidade";
+import { ehSocio } from "@/lib/societario";
 import { adicionais, apurarAdicionais, filtrarAdicionais, type MotivoPendente, type Verba } from "@/lib/adicionaisAno";
 import { competenciaLabel } from "@/lib/folha";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
@@ -9,6 +13,7 @@ import { useCaixaAno } from "@/lib/useConsultaFolha";
 type Props = {
   sessao: string;
   pagamentos: Pagamento[];
+  colaboradores?: Colaborador[];
   desligados?: ReadonlySet<string>;
   hoje: string;
   ocupado: boolean;
@@ -28,7 +33,40 @@ const tabela =
   "w-full whitespace-nowrap text-right text-sm tabular-nums [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_thead]:bg-slate-50 [&_thead]:text-slate-600 [&_tbody_tr]:border-t [&_tbody_tr]:border-slate-100";
 const seletor = "min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm";
 
-export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
+// A conciliação financeira do título não confirma, por si só, a identidade.
+function titulares(pagamentos: Pagamento[], colaboradores: Colaborador[]) {
+  const fichas = new Map<string, Colaborador | undefined>();
+  for (const c of colaboradores) {
+    fichas.set(c.id, fichas.has(c.id) || ehSocio(c) ? undefined : c);
+  }
+  const porTitulo = new Map<string, Colaborador>();
+  for (const p of pagamentos) {
+    const id = idMubiDe(p);
+    if (!id || ehManual(p) || (p.id.startsWith("mubi-") && p.id !== "mubi-" + id)) continue;
+    if (!["cpf", "id", "titulo", "vinculo"].includes(p.casadoPor ?? "")) continue;
+    const pessoa = fichas.get(p.colaboradorId);
+    if (pessoa) porTitulo.set(id, pessoa);
+  }
+  return porTitulo;
+}
+
+function Titular({ pessoa }: { pessoa?: Colaborador }) {
+  if (!pessoa) {
+    return <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">Pessoa a conferir</span>;
+  }
+  const id = idDaPessoa(pessoa);
+  return (
+    <div className="flex items-center gap-2">
+      <Avatar nome={pessoa.nome} foto={pessoa.fotoDataUrl?.startsWith("data:image/") ? pessoa.fotoDataUrl : null} size="sm" />
+      <div className="w-44 whitespace-normal break-words font-medium text-brand-ink">
+        {pessoa.nome}
+        <span className="block text-xs font-normal text-slate-600">{id ? "ID " + id : "ID indisponível"}</span>
+      </div>
+    </div>
+  );
+}
+
+export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
   const atual = Math.max(2026, Number(hoje.slice(0, 4)));
   const [ano, mudarAno] = useState(atual);
   const [soDre, mudarDre] = useState(false);
@@ -45,6 +83,7 @@ export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, c
     pagamentos,
     soDre,
   ]);
+  const porTitulo = useMemo(() => titulares(pagamentos, colaboradores ?? []), [pagamentos, colaboradores]);
   const referencias = dados?.flatMap(m => m.controle ? [m.controle] : []) ?? [];
   const parcial = anoRh.lidos !== anoRh.previstos || anoRh.meses.some((m) => m.falhou || m.atualizando);
   const { linhas, porMotivo, total } = useMemo(
@@ -261,6 +300,9 @@ export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, c
                     pendências
                   </label>
                 </div>
+                <p className="mb-3 text-xs text-slate-600">
+                  A pessoa aparece quando o título confere e o RH tem um vínculo seguro com a ficha.
+                </p>
                 <div role="group" aria-label="Filtrar por motivo" className="flex flex-wrap gap-2">
                   {[{ chave: "" as const, rotulo: "Todos os motivos", pendentes: 0 }, ...porMotivo].map(f => (
                     <button key={f.chave} type="button" aria-pressed={motivo === f.chave}
@@ -299,19 +341,23 @@ export function AdicionaisAno({ sessao, pagamentos, desligados, hoje, ocupado, c
                       <table className={tabela}>
                         <thead>
                           <tr>
+                            <th className="text-left">Pessoa e ID</th>
                             <th className="text-left">Título</th>
                             <th>Baixa</th>
                             <th>Conta</th>
                             <th>Verba</th>
                             <th>Valor</th>
                             <th>DRE</th>
-                            <th>Conferência</th>
+                            <th>Conferência do título</th>
                             <th>Folha por vencimento</th>
                           </tr>
                         </thead>
                         <tbody>
                           {linhas.map((l) => (
                             <tr key={l.id + "-" + l.dia}>
+                              <td className="text-left">
+                                <Titular pessoa={l.motivo ? undefined : porTitulo.get(l.id)} />
+                              </td>
                               <td className="text-left">{l.id}</td>
                               <td>{formatDate(l.dia)}</td>
                               <td>{l.codigo}</td>

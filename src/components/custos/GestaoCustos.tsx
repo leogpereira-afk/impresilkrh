@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Activity, ArrowLeft, ArrowUpRight, BarChart3, Building2, ChevronRight, CircleAlert, Eye, EyeOff, GitCompareArrows, LayoutDashboard, SlidersHorizontal, Users, Wallet } from "lucide-react";
 import type { Colaborador, Pagamento } from "@/data/types";
-import { compLabel, compLabelLongo } from "@/lib/custos";
+import { compLabel, compLabelLongo, idMubiDe } from "@/lib/custos";
 import { idDaPessoa } from "@/lib/identidade";
 import { formatBRL, formatDate, tempoDeCasa } from "@/lib/format";
-import { grupo, semBase, mesGestao, semFiltros, type FiltrosGestao, type FonteGestao, type GrupoGestao, type MesGestao, type LinhaGestao, type ResumoGestao } from "@/lib/gestaoCustos";
-import { moverMes, listarMeses, intervaloDoMes } from "@/lib/painelIndividual";
+import { fonteDoPeriodo, ehDecimo, grupo, semBase, mesGestao, semFiltros, type FiltrosGestao, type FonteGestao, type GrupoGestao, type MesGestao, type LinhaGestao, type ResumoGestao } from "@/lib/gestaoCustos";
+import { moverMes, listarMeses, intervaloDoMes, type Base } from "@/lib/painelIndividual";
 import { leituraDoDia, motivosDaConsulta, type MesDiario } from "@/lib/folhaDiaria";
+import { pagoNaFolha } from "@/lib/folhaDiariaCobertura";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { useColecao } from "@/lib/store";
@@ -22,7 +23,7 @@ const paginas = [
 type Dim = "areas"|"setores";
 type Dinheiro = (n?:number|null)=>string;
 type Props = {
-  reuniao?:boolean; aoOcultar?:(v:boolean)=>void;
+  verAdicionais?:boolean; reuniao?:boolean; aoOcultar?:(v:boolean)=>void;
   fonte: FonteGestao; comp: string; competencias: string[]; escolher: (s:string)=>void;
   sessao:string; esperada:string; hoje:string; historico:Pagamento[]; rodada?:MesDiario;
   leitura:string; falha:boolean; plano:string|null; abrirAba:(s:string)=>void; abrirFicha:(id:string)=>void;
@@ -38,15 +39,16 @@ function Foto({pessoa, grande=false}:{pessoa:Colaborador;grande?:boolean}) {
 const indice = (n:number|null,total:number) => Math.min(100,Math.abs(n??0)*100/Math.max(1,total));
 const unicos = (v:string[])=>[...new Set(v)].filter(Boolean).sort((a,b)=>a.localeCompare(b,"pt-BR"));
 const categorias = [
-  ["salarios","Salários"],["adiantamentos","Adiantamentos"],["adicionais","Adicionais"],["beneficios","Benefícios"],["outros","Outras verbas"],
-  ["encargos","Encargos lançados"],["provisoes","Reservas e FGTS registrado"],["rateio","Rateio à parte"]
+  ["salarios","Salários"],["adiantamentos","Adiantamentos"],["decimo","13º salário pago"],["adicionais","Honorários e adicionais"],["beneficios","Benefícios"],["outros","Outras verbas"],
+  ["encargos","Encargos lançados"],["rateio","Custos gerais rateados"],["realizado","Custo realizado"]
 ] as const;
 function Seletor({label,value,options,onChange}:{label:string;value:string;options:[string,string][];onChange:(s:string)=>void}){
   return <label className="gc-field">{label}<select value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option value={v} key={v}>{t}</option>)}</select></label>;
 }
 function Composicao({g,brl}:{g:ResumoGestao;brl:Dinheiro}){
-  return <><dl className="gc-composicao">{categorias.map(([k,t])=><div key={k}><dt>{t}</dt><dd>{k==="provisoes"&&semBase(g)?"A confirmar":brl(g[k])}</dd></div>)}</dl>
-  <p className="gc-info">O pago exclui FGTS e INSS. O estimado soma o pago às reservas calculadas e ao FGTS registrado. Encargos e rateio são apresentados à parte. Um traço indica falta de base para a rubrica.</p></>;
+  return <><dl className="gc-composicao">{categorias.map(([k,t])=><div key={k}><dt>{t}</dt><dd>{brl(g[k])}</dd></div>)}</dl>
+  <p className="gc-info">O realizado soma as verbas individuais, os encargos registrados e a cota das despesas gerais pagas. Um traço indica que falta informação ou que a parcela não se aplica.</p>
+  {g.estimado!=null&&<p className="gc-info">Estimativa da folha · {semBase(g)?"A confirmar":brl(g.estimado)} com reservas e FGTS. As provisões de 13º e férias ficam fora do realizado.</p>}</>;
 }
 function Serie({serie,ocultar,brl,abrir}:{serie:MesGestao[];ocultar:boolean;brl:Dinheiro;abrir:(s:MesGestao)=>void}){
   const max=Math.max(...serie.map(s=>Math.abs(s.pago??0)),1);
@@ -60,18 +62,21 @@ function Serie({serie,ocultar,brl,abrir}:{serie:MesGestao[];ocultar:boolean;brl:
   </div>;
 }
 function Lista({linhas,brl,abrir}:{linhas:LinhaGestao[];brl:Dinheiro;abrir:(id:string)=>void}){
-  return <div className="gc-over"><table className="gc-table"><thead><tr><th>Pessoa e ID</th><th>Área / setor</th><th>Vínculo</th><th>Pago</th><th>Estimado</th><th>Rateio</th></tr></thead>
+  return <div className="gc-over"><table className="gc-table"><thead><tr><th>Pessoa e ID</th><th>Área / setor</th><th>Vínculo</th><th>Pago</th><th>13º salário</th><th>Honorários e adicionais</th><th>Encargos</th><th>Rateio</th><th>Realizado</th></tr></thead>
     <tbody>{linhas.map(l=><tr key={l.pessoa.id}>
       <th><div className="gc-colaborador"><Foto pessoa={l.pessoa}/><div>
         <button type="button" className="gc-link" onClick={()=>abrir(l.pessoa.id)}>{nome(l.pessoa)} <ChevronRight size={14}/></button>
         <small>{l.cargo}{l.fora?" · Fora do quadro":l.faltas?" · Sem baixa":" · Com baixa"}</small>
       </div></div></th>
       <td>{l.area}<small>{l.setor}</small></td><td>{l.contrato}</td><td>{brl(l.pago)}</td>
-      <td>{semBase(l)?"A confirmar":brl(l.estimado)}</td><td>{brl(l.rateio)}</td>
+      <td>{brl(l.decimo)}</td><td>{brl(l.adicionais)}</td><td>{brl(l.encargos)}</td><td>{brl(l.rateio)}</td>
+      <td><strong>{brl(l.realizado)}</strong>{l.realizado!=null&&!l.lancamentos.length&&<small>Só rateio</small>}</td>
     </tr>)}</tbody></table>{!linhas.length&&<p className="gc-info">Nenhuma pessoa neste recorte.</p>}</div>;
 }
 function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGestao;fonte:FonteGestao;comp:string;brl:Dinheiro;ocultar:boolean;abrirFicha?:()=>void}){
   const c=linha.pessoa;
+  const lancamentos=[...linha.lancamentos].sort((a,b)=>(a.pagoEm??a.dataPagamento).localeCompare(b.pagoEm??b.dataPagamento));
+  const decimos=lancamentos.filter(p=>ehDecimo(p.tipo));
   const {items}=useColecao("movimentacoes");
   const historico=items.filter(m=>m.colaboradorId===c.id&&(m.cargoNovo||m.salarioNovo!=null)).sort((a,b)=>b.data.localeCompare(a.data));
   const gestor=fonte.colaboradores.find(x=>x.id===c.gestorId);
@@ -83,19 +88,23 @@ function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGes
       <p>{linha.area} / {linha.setor} · Admissão {formatDate(c.dataAdmissao)}{!c.dataDesligamento?" · "+tempoDeCasa(c.dataAdmissao):" · Saída "+formatDate(c.dataDesligamento)}</p>
       <p>Gestor {gestor?nome(gestor):"não identificado"} · Salário contratual atual {brl(c.salario)}</p></div></div>
     <h3>{compLabelLongo(comp)} · Valores do recorte</h3>
-    <p>Pago {brl(linha.pago)} · Estimado {semBase(linha)?"sem base CLT confirmada":brl(linha.estimado)}</p>
+    <p>Pago {brl(linha.pago)} · <strong>Custo realizado {brl(linha.realizado)}</strong>{!lancamentos.length&&linha.rateio!=null?" · Só rateio":""}</p>
     <Composicao g={linha} brl={brl}/>
-    <h3>Lançamentos da competência</h3>
-    {linha.lancamentos.length?<div className="gc-over"><table className="gc-table"><thead><tr><th>Tipo</th><th>Vencimento</th><th>Baixa</th><th>Valor</th></tr></thead>
-      <tbody>{linha.lancamentos.map(l=><tr key={l.id}><th>{l.tipo}</th><td>{formatDate(l.dataPagamento)}</td><td>{formatDate(l.pagoEm)}</td><td>{brl(l.valor)}</td></tr>)}</tbody></table></div>:<p>Sem lançamento identificado neste recorte.</p>}
+    {decimos.length>0&&<div className="gc-decimo"><strong>13º salário pago · {brl(linha.decimo)}</strong>
+      {decimos.map(p=><span key={p.id}>{p.pagoEm?formatDate(p.pagoEm):"Baixa sem data"} · {brl(p.valor)}</span>)}
+      <small>Já incluído no valor pago. Cada linha corresponde a uma baixa.</small>
+    </div>}
+    <h3>Lançamentos {fonte.baseData==="baixa"?"por data de pagamento":"da competência"}</h3>
+    {linha.lancamentos.length?<div className="gc-over"><table className="gc-table"><thead><tr><th>Tipo</th><th>Competência</th><th>Vencimento</th><th>Baixa</th><th>Valor</th></tr></thead>
+      <tbody>{lancamentos.map(l=><tr key={l.id}><th>{l.tipo}{idMubiDe(l)&&<small>Título {idMubiDe(l)}</small>}</th><td>{compLabel(l.competencia)}</td><td>{formatDate(l.dataPagamento)}</td><td>{formatDate(l.pagoEm)}</td><td>{brl(l.valor)}</td></tr>)}</tbody></table></div>:<p>Sem lançamento identificado neste recorte.</p>}
     <h3>Histórico individual · Todas as verbas</h3>
     <p>Pago no ano até {compLabel(comp)} · {brl(ano.length?ano.reduce((v,m)=>v+(m.pago??0),0):null)} · {ano.length} de {Number(comp.slice(-2))} meses com valor{ano.some(m=>m.parcial)?" · Parcial":""}</p>
     <div className="gc-row">{[3,6,12].map(n=>{
       const ms=serie.slice(-n),ok=ms.every(m=>!m.parcial&&m.pago!==null);
       return <span key={n}>Média de {n} meses <b>{ok?brl(ms.reduce((t,m)=>t+m.pago!,0)/n):"Base parcial"}</b></span>
     })}</div>
-    <details><summary>Pagamentos, adicionais e custo por mês</summary><div className="gc-over"><table className="gc-table"><thead><tr><th>Mês</th><th>Pago</th><th>Adicionais</th><th>Estimado</th></tr></thead>
-      <tbody>{serie.map(s=><tr key={s.comp}><th>{compLabel(s.comp)}{s.parcial?" · Parcial":""}</th><td>{brl(s.pago)}</td><td>{brl(s.adicionais)}</td><td>{semBase(s)?"A confirmar":brl(s.estimado)}</td></tr>)}</tbody></table></div></details>
+    <details><summary>Pagamentos, adicionais e custo por mês</summary><div className="gc-over"><table className="gc-table"><thead><tr><th>Mês</th><th>Pago</th><th>13º salário</th><th>Honorários e adicionais</th><th>Rateio</th><th>Realizado</th></tr></thead>
+      <tbody>{serie.map(s=><tr key={s.comp}><th>{compLabel(s.comp)}{s.parcial?" · Parcial":""}</th><td>{brl(s.pago)}</td><td>{brl(s.decimo)}</td><td>{brl(s.adicionais)}</td><td>{brl(s.rateio)}</td><td>{brl(s.realizado)}</td></tr>)}</tbody></table></div></details>
     <details><summary>Histórico de cargo e salário</summary>
       {!historico.length&&<p>Sem alterações registradas.</p>}
       {historico.map(m=><p key={m.id}>{formatDate(m.data)} · {m.cargoNovo&&[m.cargoAnterior,m.cargoNovo].filter(Boolean).join(" → ")} {m.salarioNovo!=null&&brl(m.salarioAnterior)+" → "+brl(m.salarioNovo)}</p>)}
@@ -105,7 +114,8 @@ function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGes
   </div>;
 }
 
-export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher,sessao,esperada,hoje,historico,rodada,leitura,falha,plano,abrirAba,abrirFicha}:Props){
+export function GestaoCustos({verAdicionais,reuniao,aoOcultar,fonte:origem,comp,competencias,escolher,sessao,esperada,hoje,historico,rodada,leitura,falha,plano,abrirAba,abrirFicha}:Props){
+  const [baseData,setBaseData]=useState<Base>("baixa");
   const [pag,setPag]=useState(0);
   const [f,setF]=useState(semFiltros);
   const [dim,setDim]=useState<Dim>("areas");
@@ -120,8 +130,16 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
   const [busca,buscar]=useState("");
   const ano=Number(comp.slice(0,4));
   const consulta=useCaixaAno(ano,sessao);
+  const caixaAnterior=useCaixaAno(ano-1,sessao);
+  const fonte=useMemo(()=>fonteDoPeriodo(origem,baseData,hoje,ano,
+    [...(caixaAnterior.dados??[]),...(consulta.dados??[])],historico),
+    [origem,baseData,hoje,ano,caixaAnterior.dados,consulta.dados,historico]);
   const caixa=useMemo(()=>caixaDaEmpresa(ano,hoje,esperada,consulta.dados??[],historico),[ano,hoje,esperada,consulta.dados,historico]);
   const caixaMes=caixa.meses.find(m=>m.mes===comp);
+  const adicionaisMes=consulta.dados?.find(d=>d.mes===comp&&d.estado==="concluida")?.dados;
+  const idsEquipe=new Set(origem.pagamentos.filter(p=>pagoNaFolha(p)&&p.pagoEm?.startsWith(comp+"-")).map(idMubiDe).filter(Boolean));
+  const semFicha=adicionaisMes?.empresas?.propria && !adicionaisMes.empresas.conflito && !adicionaisMes.empresas.numero && !adicionaisMes.empresas.ausente
+    ? new Set(adicionaisMes.linhas.filter(l=>!idsEquipe.has(l.id)).map(l=>l.id)).size : 0;
   const primeiro=moverMes(comp,-11);
   const min=de&&de<=comp?de:primeiro;
   const anterior=ref&&ref<comp?ref:moverMes(comp,-1);
@@ -153,7 +171,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
   const agrupador=<div className="gc-toggle">{(["areas","setores"] as const).map(x=><button key={x} type="button" aria-pressed={dim===x} onClick={()=>setDim(x)}>{x==="areas"?"Áreas":"Setores"}</button>)}</div>;
   const acao=(texto:string,fn:()=>void)=><button type="button" className="gc-link" onClick={fn}>{texto}<ChevronRight size={15}/></button>;
   const selecionados=unicos([...competencias,moverMes(comp,-1),moverMes(comp,-12)]).filter(m=>m<comp).reverse();
-  const janela=intervaloDoMes(comp,"competencia");
+  const janela=intervaloDoMes(comp,baseData);
   const diferenca=mes.parcial||outro.parcial||mes.pago==null||outro.pago==null?null:mes.pago-outro.pago;
   const comparacao=diferenca===null?"Sem comparação fechada":(!olho&&diferenca>0?"+":"")+brl(diferenca)+(olho||!outro.pago||outro.pago<=0?"":" ("+pct(diferenca,outro.pago)+")");
   const grupoInfo=dim==="areas"?"Áreas do cadastro":"Setores informados";
@@ -165,12 +183,13 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
   const quadroPagos=mes.quadro-mes.faltas;
   const operacao=(key:string)=>{if(!olho)abrirAba(key)};
   const tituloMes=compLabelLongo(comp);
-  const faixa=<div className="gc-row gc-between"><div><strong>{tituloMes}</strong> · Vencimentos de {formatDate(janela.inicio)} a {formatDate(janela.fim)}</div>
+  const faixa=<div className="gc-row gc-between"><div><strong>{tituloMes}</strong> · {baseData==="baixa"?"Pagamentos":"Vencimentos"} de {formatDate(janela.inicio)} a {formatDate(janela.fim)}</div>
     <span>{mes.parcial?"Base parcial":"Base conferida"} · {quadroPagos} de {mes.quadro} com baixa no quadro{mes.fora>0?" · "+mes.fora+" fora do quadro":""}</span></div>;
   return <div className="gc">
     <div className="gc-nav">{paginas.map(([rotulo,Icon],i)=><button type="button" key={rotulo} aria-pressed={pag===i} onClick={()=>setPag(i)}><Icon size={16}/>{rotulo}</button>)}</div>
     <div className="gc-controles">
-      <Seletor label="Competência" options={[...competencias].reverse().map(m=>[m,compLabelLongo(m)])} value={comp} onChange={v=>{escolher(v);if(de>v)inicio("");if(ref>=v)referencia("")}}/>
+      <Seletor label="Período" value={baseData} options={[["baixa","Data de pagamento"],["competencia","Competência · 16 a 15"]]} onChange={v=>{setBaseData(v as Base);detalhe(undefined)}}/>
+      <Seletor label={baseData==="baixa"?"Mês":"Competência"} options={[...competencias].reverse().map(m=>[m,compLabelLongo(m)])} value={comp} onChange={v=>{escolher(v);if(de>v)inicio("");if(ref>=v)referencia("")}}/>
       <Seletor label="Área" options={opcoes("area","Todas as áreas")} value={f.area} onChange={v=>filtro("area",v)}/>
       <Seletor label="Setor" options={opcoes("setor","Todos os setores")} value={f.setor} onChange={v=>filtro("setor",v)}/>
       <button type="button" className="gc-outline" aria-expanded={mais} onClick={()=>expandir(!mais)}><SlidersHorizontal size={16}/>Filtros{qtd?" ("+qtd+")":""}</button>
@@ -186,16 +205,38 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
     </div>}
     {faixa}
     {!mais&&(f.cargo||f.pessoa||f.situacao||f.tipo||f.contrato)&&<p className="gc-info">Filtros ativos · {[f.cargo,f.contrato,pessoas.find(([id])=>id===f.pessoa)?.[1],f.tipo,({quadro:"No quadro",pagos:"Com baixa",faltas:"Sem baixa",fora:"Fora do quadro"} as Record<string,string>)[f.situacao]].filter(Boolean).join(" · ")}</p>}
-    {f.tipo&&<p className="gc-alert">Apenas {f.tipo}. A seleção por verba restringe a lista às pessoas com esse lançamento. O estimado e o rateio dependem da folha completa.</p>}
+    {f.tipo&&<p className="gc-alert">Apenas {f.tipo}. A seleção por verba restringe a lista às pessoas com esse lançamento. O custo total e o rateio ficam disponíveis em Todas as verbas.</p>}
     {!mes.linhas.length&&<div className="gc-alert">Sem pessoas para os filtros deste mês. {acao("Limpar filtros",reset)}</div>}
+    {!f.tipo&&pag<=2&&<details className="gc-card gc-divisao">
+      <summary>Rateio da empresa · {mes.coletivo==null?"Sem despesas gerais confirmadas":
+        <>{brl(mes.coletivo)} ÷ {mes.divisor} pessoas ≈ {brl(mes.coletivo/mes.divisor)} por pessoa</>}</summary>
+      <p className="gc-info">Custos gerais pagos no mês civil de {tituloMes}, conferidos com o plano de contas. Quem está no quadro entra na divisão mesmo sem pagamento individual. Os filtros preservam a cota e os centavos restantes são distribuídos entre as fichas.</p>
+      {mes.gerais.map(c=><div className="gc-row gc-between" key={c.codigo}><span>{c.nome}</span><strong>{brl(c.valor)}</strong></div>)}
+      {mes.pendentesRateio>0&&<p className="gc-info">Contas fora do rateio por falta de confirmação no caixa · {mes.pendentesRateio}</p>}
+    </details>}
+    {consulta.erro&&<p className="gc-alert">Falha ao consultar o caixa. Confira o rateio antes de usar os totais.</p>}
+    {semFicha>0&&baseData==="baixa"&&(pag<=2||pag===5)&&<div className="gc-alert"><CircleAlert size={16}/>
+      <span>Empresa · {semFicha} {semFicha===1?"título de adicionais sem baixa vinculada":"títulos de adicionais sem baixa vinculada"} no RH. Valores pendentes ficam fora das fichas e do rateio.</span>
+      {!olho&&verAdicionais&&acao("Conferir adicionais",()=>operacao("adicionais"))}</div>}
     {pag===0&&<>
       <div className="gc-kpis">
         {([[Wallet,"Pago à equipe",brl(mes.pago),mes.pagos+" pessoas com pagamento"],
-           [BarChart3,"Custo estimado",semBase(mes)?"A confirmar":brl(mes.estimado),semBase(mes)?"Sem base CLT confirmada":mes.pendentesClt?"Com vínculos a confirmar":"Pago e provisões"],
+           [BarChart3,"Custo realizado",brl(mes.realizado),f.tipo?"Selecione todas as verbas":(mes.parcial?"Parcial · ":"")+(mes.rateio==null?"Sem rateio confirmado":mes.encargos==null?"Inclui rateio":"Inclui encargos e rateio")],
            [Users,"Pessoas no quadro",String(mes.quadro),mes.faltas+" sem baixa identificada"],
            [Activity,"Média paga",brl(media(mes.pago,mes.pagos)),"Por pessoa com baixa"]] as const).map(([I,t,v,hint],i)=>
           <button key={t} type="button" onClick={()=>detalhe({mes:comp,titulo:t,quadro:i===2?"todos":undefined})}><span><I size={16}/>{t}</span><b>{v}</b><small>{hint}</small></button>)}
       </div>
+      <section className="gc-card gc-reparticao">
+        <div className="gc-rubricas">
+          <div><small>13º salário pago</small><strong>{brl(mes.decimo)}</strong></div>
+          <div><small>Honorários e adicionais</small><strong>{brl(mes.adicionais)}</strong></div>
+          <div><small>Encargos registrados</small><strong>{brl(mes.encargos)}</strong></div>
+          <div><small>Custos gerais do recorte</small><strong>{brl(mes.rateio)}</strong></div>
+        </div>
+        <div className="gc-row gc-between">
+          <span>O pago já inclui 13º e adicionais.</span>{acao("Ver por pessoa",()=>setPag(2))}
+        </div>
+      </section>
       <div className="gc-cards">
         <section className="gc-card"><div className="gc-row gc-between"><h3>Pago à equipe</h3>{acao("Ver evolução",()=>setPag(4))}</div>
           <p className="gc-sub">{compLabel(meses[0].comp)} a {compLabel(comp)} · Barras listradas indicam mês parcial</p>
@@ -235,20 +276,21 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
     {pag===1&&<section className="gc-card">
       <div className="gc-row gc-between"><h3>{grupoInfo} · {tituloMes}</h3>{agrupador}</div>
       <p className="gc-sub">Selecione um grupo para abrir sua composição e as fichas individuais. Participação sobre o pago no recorte.</p>
-      <div className="gc-over"><table className="gc-table"><thead><tr>{["Grupo","Quadro","Pagos","Total pago","Média paga","% do pago","Salários","Adiantamentos","Adicionais","Benefícios","Encargos","Rateio","Estimado","Média do quadro"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <div className="gc-over"><table className="gc-table"><thead><tr>{["Grupo","Quadro","Pagos","Total pago","Média paga","% do pago","13º salário","Honorários e adicionais","Salários","Adiantamentos","Benefícios","Outras verbas","Encargos","Rateio","Realizado","Estimado","Estimativa média"].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{[...grupos,mes].map(g=>{
           const elegiveis=g.linhas.filter(l=>l.quadro);
           const mediaQuadro=!g.quadro||g.pendentesClt||elegiveis.some(l=>l.estimado===null)?null:elegiveis.reduce((v,l)=>v+l.estimado!,0)/g.quadro;
           return <tr key={g===mes?"soma":"g-"+g.nome}><th>{g===mes?"Total":acao(g.nome,()=>abrirGrupo(g))}<small>{g.faltas} sem baixa</small></th>
             <td>{g.quadro}</td><td>{g.pagos}</td><td><strong>{brl(g.pago)}</strong></td><td>{brl(media(g.pago,g.pagos))}</td>
             <td>{olho?"••":pct(g.pago,mes.pago)}</td>
-            {(["salarios","adiantamentos","adicionais","beneficios","encargos","rateio"] as const).map(k=><td key={k}>{brl(g[k])}</td>)}
+            {(["decimo","adicionais","salarios","adiantamentos","beneficios","outros","encargos","rateio","realizado"] as const).map(k=><td key={k}>{brl(g[k])}</td>)}
             <td>{semBase(g)?"A confirmar":brl(g.estimado)}{g.pendentesClt>0&&<small>Vínculos pendentes</small>}</td><td>{brl(mediaQuadro)}</td>
           </tr>})}</tbody></table></div>
-      <p className="gc-info">A média do quadro exige estimativa de todos os integrantes. Quem recebeu fora do quadro entra no pago. Rateio calculado com o divisor original da empresa ({mes.divisor}), sem redistribuição ao filtrar.</p>
+      <p className="gc-info">A média estimada do quadro exige estimativa de todos os integrantes. Quem recebeu fora do quadro entra no pago. Rateio calculado com o divisor original da empresa ({mes.divisor}), sem redistribuição ao filtrar.</p>
     </section>}
     {pag===2&&<section className="gc-card"><div className="gc-row gc-between"><h3>Pessoas · {visivel.length}</h3>
       <input value={busca} placeholder="Nome ou ID" aria-label="Buscar pessoa na lista" onChange={e=>buscar(e.target.value)}/></div>
+      <p className="gc-sub">Abra o nome para ver cada pagamento. O 13º e os adicionais já fazem parte do pago. O realizado inclui encargos e rateio confirmados.</p>
       <Lista linhas={visivel} brl={brl} abrir={pessoa}/></section>}
     {pag===3&&<CompararGestao mes={mes} serie={serie.slice(-12)} ocultar={olho} abrirPessoa={pessoa}/>}
     {pag===4&&<>
@@ -277,7 +319,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
     </>}
     {pag===5&&<section className="gc-card"><div className="gc-row gc-between"><h3>Qualidade das informações · Empresa</h3>
       {!olho&&acao("Importação e conferência",()=>operacao("sync"))}</div>
-      <p className="gc-info">A auditoria cobre a empresa na competência selecionada, independentemente dos filtros de pessoa. Situação conforme a última leitura disponível.</p>
+      <p className="gc-info">A auditoria cobre a empresa no mês selecionado, independentemente dos filtros de pessoa. Situação conforme a última leitura disponível.</p>
       <div className="gc-over"><table className="gc-table gc-audit"><thead><tr><th>Origem</th><th>Situação</th><th>Conferência</th></tr></thead><tbody>
         <tr><th>Dados do RH</th><td>{leitura==="pronta"?"Leitura concluída":leitura==="erro"?"Falha de leitura":"Consultando"}</td><td>{leitura==="pronta"?"Dados disponíveis na sessão":"Aguarde a sincronização antes de comparar"}</td></tr>
         <tr><th>Rotina Mubisys</th><td>{falha||rodada?.estado==="falha"?"Falha na leitura":leituraDoDia(rodada,esperada)?"Atualizada":rodada?.estado==="concluida"?"Leitura anterior":"A confirmar"}</td><td>{status} · Brasília</td></tr>
@@ -296,7 +338,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
         {acao("Ver vínculos a confirmar",()=>{setF({...semFiltros,contrato:"A confirmar",situacao:"pagos"});buscar("");setPag(2)})}
         {!olho&&acao("Abrir caixa e folha",()=>operacao("global"))}</div>
     </section>}
-    <p className="gc-note">Folha por competência · Área, setor, cargo e vínculo conforme a ficha atual. Sem histórico de lotação confirmado, os meses anteriores usam o cadastro disponível. {olho?"Valores ocultos somente neste painel.":""}</p>
+    <p className="gc-note">{baseData==="baixa"?"Pagamentos com data de baixa confirmada. Para lançamentos sem essa data, consulte a competência.":"Folha por competência de vencimento."} Área, setor, cargo e vínculo conforme a ficha atual. Sem histórico de lotação confirmado, os meses anteriores usam o cadastro disponível. {olho?"Valores ocultos somente neste painel.":""}</p>
     {mesDetalhe&&grupoDetalhe&&<Modal aberto largura="max-w-4xl" onFechar={()=>detalhe(undefined)}
       titulo={pessoaDetalhe?nome(pessoaDetalhe.pessoa):foco?.grupo||foco?.titulo||"Equipe"}
       descricao={compLabelLongo(mesDetalhe.comp)+(mesDetalhe.parcial?" · Base parcial":"")}>
@@ -304,7 +346,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
       {pessoaDetalhe?<>{foco?.pessoa&&<button type="button" className="gc-link" onClick={()=>detalhe({...foco,pessoa:undefined})}><ArrowLeft size={14}/> Voltar à lista</button>}
         <PessoaDetalhe linha={pessoaDetalhe} fonte={fonte} comp={mesDetalhe.comp} brl={brl} ocultar={olho} abrirFicha={competencias.includes(mesDetalhe.comp)?()=>{escolher(mesDetalhe.comp);abrirFicha(pessoaDetalhe.pessoa.id)}:undefined}/></>:
         <><div className="gc-row"><strong>Pago {brl(grupoDetalhe.pago)}</strong><span>{grupoDetalhe.quadro} no quadro</span><span>{grupoDetalhe.faltas} sem baixa</span><span>{grupoDetalhe.fora} fora do quadro</span></div>
-         {foco?.quadro==="faltas"?<p className="gc-info">O RH ainda não identificou uma baixa individual nesta competência. Pode haver títulos em aberto ou aguardando vínculo no Mubisys.</p>:<Composicao g={grupoDetalhe} brl={brl}/>}
+         {foco?.quadro==="faltas"?<p className="gc-info">O RH ainda não identificou uma baixa individual neste período. Pode haver títulos em aberto ou aguardando vínculo no Mubisys.</p>:<Composicao g={grupoDetalhe} brl={brl}/>}
          {foco?.grupo&&<details><summary>Histórico do grupo, entradas e saídas</summary>
            <div className="gc-over"><table className="gc-table"><thead><tr><th>Competência</th><th>Quadro</th><th>Admissões</th><th>Saídas</th><th>Pago</th><th>Média paga</th></tr></thead>
              <tbody>{meses.map(s=>{const g=s[foco.dim??dim].find(x=>x.nome===foco.grupo);

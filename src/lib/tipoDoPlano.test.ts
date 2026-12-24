@@ -229,3 +229,12 @@ describe("curso", () => {
     expect(tipoDoPlanoErp("2.1.16-Prestação de Serviços")).toBe("Prestação de Serviços");
   });
 });
+
+it("identifica os nomes atuais de adicionais sem inferir a verba pelo número", () => {
+  expect(tipoDoPlanoErp("2.1.14-Adicionais e serviços da equipe")).toBe("Honorários adicionais");
+  expect(tipoDoPlanoErp("2.1.14.1-Diárias de trabalho")).toBe("Diária");
+  expect(tipoDoPlanoErp("2.1.14.2-Empreitas da equipe interna")).toBe("Freelancer (Empreita)");
+  expect(tipoDoPlanoErp("2.1.14.3-Limpeza pela equipe")).toBe("Limpeza/Faxina");
+  expect(tipoDoPlanoErp("2.1.14.7-Incentivo por viagem a serviço")).toBe("Incentivo de Viagens");
+  expect(tipoDoPlanoErp("2.1.14.7-A conferir")).toBe("Outros");
+});

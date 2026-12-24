@@ -1,10 +1,9 @@
 import type { Pagamento } from "@/data/types";
 import { competenciaPagto, ehManual, idMubiDe } from "./custos";
 import { pagoNaFolha } from "./folhaDiariaCobertura";
-import { planoDaDescricao } from "./tipoDoPlano";
+import { adicionalDoPlano, planoDaDescricao } from "./tipoDoPlano";
 import {
   adicionais,
-  grupoAdicional,
   type MovimentoAdicional,
   tipoPorVerba,
   type Verba,
@@ -76,11 +75,10 @@ export function somarAdicionais(linhas: Linha[]) {
 }
 
 function motivo(linha: MovimentoAdicional, fichas: Pagamento[], dividido: boolean) {
-  if (linha.verba === "outra") return "Verificar subconta";
   if (dividido) return "Mais de uma baixa";
   if (fichas.length > 1) return "Título repetido no RH";
   const p = fichas[0];
-  if (!p?.colaboradorId) return "Sem título na equipe";
+  if (!p?.colaboradorId) return linha.verba === "outra" ? "Verificar subconta" : "Sem título na equipe";
   if (!p.statusErp || !pagoNaFolha(p) || !p.pagoEm) return "Sem baixa no RH";
   if (p.pagoEm !== linha.dia) return "Data de baixa diferente";
   if (
@@ -90,8 +88,9 @@ function motivo(linha: MovimentoAdicional, fichas: Pagamento[], dividido: boolea
     return "Conferir vencimento";
   }
   if (Math.round(p.valor * 100) !== linha.centavos) return "Valor diferente";
+  if (linha.verba === "outra") return "Verificar subconta";
   const conta = planoDaDescricao(p.descricao);
-  if (p.tipo !== tipoPorVerba[linha.verba] || (conta && grupoAdicional(conta) !== linha.verba)) {
+  if (p.tipo !== tipoPorVerba[linha.verba] || (conta && adicionalDoPlano(conta) !== linha.verba)) {
     return "Verba diferente";
   }
   return "";
@@ -104,7 +103,7 @@ function podeDetalhar(l: MovimentoAdicional, p: Pagamento | undefined) {
   return !!p && !!p.idMubi && String(p.idMubi) === l.id &&
     (!p.id.startsWith("mubi-") || p.id === "mubi-" + l.id) && !ehManual(p) && !p.tipoTravado &&
     p.statusErp === "PAGO" && p.tipo === tipoPorVerba.direto &&
-    p.competencia >= "2026-01" && grupoAdicional(planoDaDescricao(p.descricao)) === "direto" &&
+    p.competencia >= "2026-01" && adicionalDoPlano(planoDaDescricao(p.descricao)) === "direto" &&
     l.verba !== "direto" && l.verba !== "outra" && Object.prototype.hasOwnProperty.call(tipoPorVerba, l.verba) &&
     /^2\.1\.(11|14)(?:\.\d+)*$/.test(l.codigo) && l.centavos > 0;
 }
@@ -130,8 +129,16 @@ export function apurarAdicionais(
     const e = caixa?.empresas;
     const empresaIncompleta = !!e && (e.ausente + e.numero + e.conflito > 0 || (!e.propria && !!e.outra));
     const lido = !futuro && !!caixa && !empresaIncompleta;
-    const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter(l => !soDre || l.dre).map(l => {
-      const fichas = porTitulo.get(l.id) ?? [];
+    const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter(l => !soDre || l.dre).map(original => {
+      const fichas = porTitulo.get(original.id) ?? [];
+      // Uma subconta renomeada da consulta só ganha o tipo da baixa já
+      // conferida pelo título, valor, competência, datas e nome do plano.
+      const conhecida = original.verba === "outra" && fichas.length === 1 &&
+        /^2\.1\.(11|14)\.\d+/.test(original.codigo) && adicionalDoPlano(planoDaDescricao(fichas[0].descricao));
+      const candidata = conhecida && conhecida !== "outra" && conhecida !== "direto"
+        ? { ...original, verba: conhecida } : null;
+      const l = candidata && !caixa?.conflitos?.includes(original.id) &&
+        !motivo(candidata, fichas, (vistos.get(original.id) ?? 0) > 1) ? candidata : original;
       const pendencia = caixa?.conflitos?.includes(l.id)
         ? "Conferir vínculo"
         : motivo(l, fichas, (vistos.get(l.id) ?? 0) > 1);

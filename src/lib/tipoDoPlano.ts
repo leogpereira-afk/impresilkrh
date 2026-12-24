@@ -1,4 +1,4 @@
-import { grupoAdicional, tipoPorVerba } from "../../supabase/functions/_shared/adicionais";
+import { grupoAdicional, tipoPorVerba, type Verba } from "../../supabase/functions/_shared/adicionais";
 // ============================================================================
 // Conta do plano de contas do ERP → tipo de pagamento do RH.
 //
@@ -119,8 +119,21 @@ const POR_CODIGO = new Map<string, string>([
  * 3. `senao` — por padrão "Outros". O cliente passa o tipo que a Edge Function
  *    já mandou, para uma função antiga no ar continuar funcionando.
  */
+// Nomes atuais do plano no aplicativo. Um código reaproveitado sozinho não basta.
+const nomesAtuais = new Map<string, Verba>([
+  ["adicionais e servicos da equipe","direto"],
+  ["diarias de trabalho","diaria"],
+  ["empreitas da equipe interna","empreita"],
+  ["limpeza pela equipe","limpeza"],
+  ["incentivo por viagem a servico","viagem"],
+]);
+export function adicionalDoPlano(plano: string) {
+  const nome = normalizar(nomeDoPlano(plano));
+  return (/^2\.1\.(11|14)(?:\.\d+)*$/.test(codigoDoPlano(plano)) && nomesAtuais.get(nome)) || grupoAdicional(plano);
+}
+
 export function tipoDoPlanoErp(plano: string, senao = "Outros"): string {
-  const adicional = grupoAdicional(plano);
+  const adicional = adicionalDoPlano(plano);
   if (adicional) return tipoPorVerba[adicional];
   const nome = normalizar(nomeDoPlano(plano));
   if (nome) {

@@ -1,4 +1,5 @@
 import { GestaoCustos } from "@/components/custos/GestaoCustos";
+import { rateioGestao } from "@/lib/rateioGestao";
 import type { FonteGestao } from "@/lib/gestaoCustos";
 import { PainelIndividual } from "@/components/custos/PainelIndividual";
 import { useAbaNaUrl } from "@/lib/useAbaNaUrl";
@@ -1543,11 +1544,7 @@ export default function Custos() {
   const fonteGestao = useMemo<FonteGestao>(() => ({
     colaboradores: d.colaboradores, pagamentos: pagamentosDaEquipe, todos: pagamentos,
     nomeArea: d.nomeArea, nomeCargo: d.nomeCargo, nomeStatus: d.nomeStatus,
-    rateio: (mes, n) => {
-      if (!n || !infoDoMes(mes).plano) return null;
-      const t = totaisDoMes(planoContas, mapaClasse, mes, n, vinculosSocio);
-      return t.contasRateio.length ? t.rateio : null;
-    },
+    contasGerais: mes => infoDoMes(mes).plano ? rateioGestao(planoContas, mapaClasse, mes, vinculosSocio) : [],
     parcial: mes => leitura.estado !== "pronta" || incompletas.has(mes) ||
       mes > hojeIso || !infoDoMes(mes).folha ||
       conferirCompetencia(mes, baixas, d.colaboradores).estado !== "completa" ||
@@ -1765,7 +1762,7 @@ export default function Custos() {
       {aba === "gestao" ? (
         !sessaoFinanceira ? <p role="status">A consulta gerencial exige acesso do RH.</p> :
         !compAtiva || !competencias.length ? <EmptyState title={tituloVazio} description={textoVazio}/> :
-        <GestaoCustos key={sessaoFinanceira} fonte={fonteGestao} comp={compAtiva} competencias={competencias}
+        <GestaoCustos verAdicionais={sessao?.perfil==="ADMIN_RH"} key={sessaoFinanceira} fonte={fonteGestao} comp={compAtiva} competencias={competencias}
           escolher={setComp} sessao={sessaoFinanceira} esperada={esperada} hoje={hojeFolha}
           historico={historicoEquipe} rodada={rodadaDoMes} leitura={leitura.estado} falha={semSituacao}
           plano={infoDoMes(compAtiva).plano} abrirAba={setAba} reuniao={reuniao} aoOcultar={setReuniao}
@@ -2350,7 +2347,7 @@ export default function Custos() {
             id: "adicionais",
             label: "Adicionais do ano",
             icon: <Coins className="h-4 w-4" />,
-            conteudo: <AdicionaisAno sessao={sessaoFinanceira} pagamentos={historicoEquipe} desligados={desligados} hoje={hojeFolha} ocupado={buscandoMubi || salvandoLote}
+            conteudo: <AdicionaisAno colaboradores={d.colaboradores} sessao={sessaoFinanceira} pagamentos={historicoEquipe} desligados={desligados} hoje={hojeFolha} ocupado={buscandoMubi || salvandoLote}
               previaDosMeses={meses => {
                 setAba("sync");
                 void buscarHistorico(meses);

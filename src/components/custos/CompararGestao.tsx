@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { AlertCircle, ArrowUpRight, Plus, X } from "lucide-react";
-import { competenciaLabel } from "@/lib/folha";
+import { competenciaLabel, TIPOS_PAGAMENTO } from "@/lib/folha";
 import { formatBRL, formatNumber, formatPercent, parseData } from "@/lib/format";
 import { idDaPessoa } from "@/lib/identidade";
-import { mesValido, moverMes } from "@/lib/painelIndividual";
+import { grupoDoItem, mesValido, moverMes } from "@/lib/painelIndividual";
 import { semBase, type GrupoGestao, type LinhaGestao, type MesGestao } from "@/lib/gestaoCustos";
 import "./CompararGestao.css";
 
@@ -18,7 +18,10 @@ const modos = { pessoas: "Pessoas", areas: "Áreas", setores: "Setores" };
 type Modo = keyof typeof modos;
 type Item = LinhaGestao | GrupoGestao;
 type Valor = number | null;
-const series = { pago: "Total pago", estimado: "Custo estimado", adicionais: "Adicionais" };
+const series = {
+  pago: "Total pago", realizado: "Custo realizado", rateio: "Rateio coletivo",
+  decimo: "13º salário", adicionais: "Honorários e adicionais", estimado: "Custo estimado",
+};
 type Metrica = keyof typeof series;
 const origem = (m: MesGestao, modo: Modo): Item[] => modo === "pessoas" ? m.linhas : m[modo];
 const chave = (x: Item) => "pessoa" in x ? x.pessoa.id : x.nome;
@@ -33,7 +36,7 @@ function detalhe(x: Item, tipo: string): Valor {
   return valores.length ? valores.reduce((acc, p) => acc + p.valor, 0) : null;
 }
 
-function tempoNaCompetencia({ pessoa }: LinhaGestao, comp: string) {
+function tempoNoPeriodo({ pessoa }: LinhaGestao, comp: string) {
   const inicio = parseData(pessoa.dataAdmissao);
   if (!inicio || !mesValido(comp)) return "Sem data";
   const [a, m] = comp.split("-").map(Number);
@@ -64,16 +67,19 @@ interface Indicador {
 const pagamentos: Indicador[] = [
   { nome: "Salários pagos", obter: x => x.salarios },
   { nome: "Adiantamentos", obter: x => x.adiantamentos },
-  { nome: "Adicionais", obter: x => x.adicionais },
-  { nome: "Horas extras", obter: x => detalhe(x, "Horas Extras"), sub: true },
-  { nome: "Comissão", obter: x => detalhe(x, "Comissão"), sub: true },
+  { nome: series.decimo, obter: x => x.decimo },
+  { nome: series.adicionais, obter: x => x.adicionais },
+  ...TIPOS_PAGAMENTO.filter(({ tipo }) => grupoDoItem(tipo) === "adicionais").map(({ tipo }) => ({
+    nome: tipo === "Horas Extras" ? "Horas extras" : tipo, obter: (x: Item) => detalhe(x, tipo), sub: true,
+  })),
   { nome: "Benefícios", obter: x => x.beneficios },
   { nome: "Outros pagamentos", obter: x => x.outros },
-  { nome: "Total pago", obter: x => x.pago, destaque: true },
+  { nome: series.pago, obter: x => x.pago, destaque: true },
   { nome: "Encargos lançados", obter: x => x.encargos },
+  { nome: series.rateio, obter: x => x.rateio },
+  { nome: series.realizado, obter: x => x.realizado, destaque: true },
   { nome: "Provisões", obter: x => x.provisoes, reserva: true },
-  { nome: "Custo estimado", obter: x => x.estimado, reserva: true, destaque: true },
-  { nome: "Rateio coletivo", obter: x => x.rateio },
+  { nome: series.estimado, obter: x => x.estimado, reserva: true, destaque: true },
 ];
 const equipe: Indicador[] = [
   { nome: "No quadro", obter: x => x.quadro, contagem: true },
@@ -110,20 +116,24 @@ export function CompararGestao({ mes, serie, ocultar, abrirPessoa }: Props) {
     return { comp, parcial: !!fonte?.parcial, itens: ids.map(id => itens.get(id)) };
   }) : [];
   const desteAno = historico.filter(m => m.comp.slice(0, 4) === ano);
-  const acumulados = colunas.map((_, i) => {
-    const lidos = desteAno.filter(m => m.itens[i]?.estimado != null && !semBase(m.itens[i]!));
-    const incompleto = lidos.length !== desteAno.length ||
-      lidos.some(m => m.parcial || m.itens[i]?.pendentesClt || m.itens[i]?.faltas);
-    const valor = lidos.length ? lidos.reduce((s, m) => s + (m.itens[i]?.estimado ?? 0), 0) : null;
-    return { meses: lidos.length, incompleto, valor };
-  });
+  const acumulados = (["realizado", "estimado"] as const).map(campo => ({
+    titulo: campo === "realizado" ? "Realizado" : "Estimado",
+    totais: colunas.map((_, i) => {
+      const estimativa = campo === "estimado";
+      const lidos = desteAno.filter(m => m.itens[i]?.[campo] != null && (!estimativa || !semBase(m.itens[i]!)));
+      const incompleto = lidos.length !== desteAno.length ||
+        lidos.some(m => m.parcial || m.itens[i]?.faltas || (estimativa && m.itens[i]?.pendentesClt));
+      const valor = lidos.length ? lidos.reduce((s, m) => s + (m.itens[i]?.[campo] ?? 0), 0) : null;
+      return { meses: lidos.length, incompleto, valor };
+    }),
+  }));
   const visiveis = historico.slice(-periodo);
   const anteriores = historico.slice(0, -1).filter(m => m.itens.some(x => x?.[metrica] != null));
   const refMes = anteriores.find(m => m.comp === compararCom);
   const maximo = Math.max(0, ...visiveis.flatMap(m => m.itens.map(x => Math.abs(x?.[metrica] ?? 0))));
   const parciais = mes.parcial || colunas.some(x => x.faltas > 0);
   const vinculos = colunas.some(x => x.pendentesClt > 0);
-  const subtitulo = porPessoa ? "Mesma competência e mesma moeda. As jornadas não estão disponíveis para comparação." :
+  const subtitulo = porPessoa ? "Mesmo período e critério de data do painel. As jornadas não estão disponíveis para comparação." :
     "Agrupamento pela ficha atual. Uma mudança de lotação pode afetar a leitura histórica.";
   return <section aria-label="Comparar custos" className="rhcg">
     <header className="rhcg-top">
@@ -150,6 +160,7 @@ export function CompararGestao({ mes, serie, ocultar, abrirPessoa }: Props) {
         <p className="rhcg-contexto">{subtitulo}</p>
         {(parciais || contratosDiferentes || vinculos) && <div className="rhcg-aviso" role="status"><AlertCircle size={17} aria-hidden/>
           <div>{parciais && <p>Base parcial em {competenciaLabel(mes.comp)}. Os valores disponíveis aparecem sem calcular diferenças.</p>}
+            {mes.pendentesRateio > 0 && <p>Há despesas gerais em conferência. Só o rateio confirmado entra no custo realizado.</p>}
             {contratosDiferentes && <p>Os vínculos são diferentes. Considere as condições de cada contrato.</p>}
             {vinculos && <p>Há vínculos a confirmar. Provisões e estimativas podem estar incompletas.</p>}</div>
         </div>}
@@ -161,8 +172,9 @@ export function CompararGestao({ mes, serie, ocultar, abrirPessoa }: Props) {
               {i === 0 ? <small>Referência</small> : <button type="button" className="rhcg-base" onClick={() => escolher([ids[i], ...ids.filter(k => k !== ids[i])])}>Usar como referência</button>}
             </th>)}</tr></thead>
             <tbody>
-              {porPessoa && <tr><th scope="row">Tempo de empresa</th>{pessoas.map(x => <td key={chave(x)}>{tempoNaCompetencia(x, mes.comp)}</td>)}</tr>}
+              {porPessoa && <tr><th scope="row">Tempo de empresa</th>{pessoas.map(x => <td key={chave(x)}>{tempoNoPeriodo(x, mes.comp)}</td>)}</tr>}
               {indicadores.map(({ nome: titulo, obter, contagem, destaque, sub, reserva }) => {
+                if (sub && ocultar) return null;
                 const valores = colunas.map(obter);
                 if (sub && valores.every(v => v == null)) return null;
                 return <tr className={destaque ? "rhcg-total" : sub ? "rhcg-sub" : ""} key={titulo}>
@@ -176,19 +188,26 @@ export function CompararGestao({ mes, serie, ocultar, abrirPessoa }: Props) {
               {!porPessoa && <tr><th scope="row">Participação no pago<small>Total do recorte</small></th>
                 {colunas.map(x => <td key={chave(x)}>{ocultar ? "••••" : mes.pago != null && mes.pago > 0 && x.pago != null
                   ? formatPercent(x.pago / mes.pago) : "—"}</td>)}</tr>}
-              {desteAno.length > 0 && <tr><th scope="row">Estimado em {ano}<small>Até {competenciaLabel(mes.comp)}</small></th>
-                {colunas.map((x, i) => {
-                  const { meses: n, valor, incompleto } = acumulados[i];
-                  const delta = i && !ocultar && !incompleto && !acumulados[0].incompleto
-                    ? diferenca(valor, acumulados[0].valor, true) : null;
-                  return <td key={chave(x)}>{dinheiro(valor)}
-                    <small>{n} de {desteAno.length} meses{incompleto ? " · parcial" : ""}</small>{delta && <small>{delta}</small>}</td>;
-                })}
-              </tr>}
+              {desteAno.length > 0 && acumulados.map(({ titulo, totais }) => (
+                <tr key={titulo}><th scope="row">{titulo} em {ano}<small>Até {competenciaLabel(mes.comp)}</small></th>
+                  {totais.map(({ meses: n, valor, incompleto }, i) => {
+                    const delta = i && !ocultar && !incompleto && !totais[0].incompleto
+                      ? diferenca(valor, totais[0].valor, true) : null;
+                    return <td key={ids[i]}>{dinheiro(valor)}
+                      {!ocultar && <small>{n} de {desteAno.length} meses{incompleto ? " · parcial" : ""}</small>}
+                      {delta && <small>{delta}</small>}</td>;
+                  })}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
-        <p className="rhcg-nota">O custo estimado soma o pago e as provisões, que já consideram o FGTS lançado. Rateio e encargos são exibidos para conferência. Horas extras e comissão detalham os adicionais. O traço indica dado indisponível.</p>
+        <p className="rhcg-nota">
+          O custo realizado reúne o total pago, os encargos lançados e o rateio coletivo disponível.
+          {!ocultar && mes.divisor > 0 && mes.rateio != null && <> Os custos gerais foram divididos por {mes.divisor} {mes.divisor === 1 ? "pessoa" : "pessoas"} do quadro do mês.</>}
+        </p>
+        {!ocultar && <p className="rhcg-nota">As linhas recuadas detalham os honorários e adicionais já incluídos no total pago.</p>}
+        <p className="rhcg-nota">O custo estimado soma o pago e as provisões, que já consideram o FGTS lançado. Os dois custos são visões separadas. O traço indica dado indisponível.</p>
         {!parciais && !ocultar && <p className="rhcg-nota">Diferenças em relação à primeira coluna. O percentual exige referência positiva.</p>}
 
         <div className="rhcg-top rhcg-hist">
@@ -202,7 +221,7 @@ export function CompararGestao({ mes, serie, ocultar, abrirPessoa }: Props) {
             </select>
           </div>
         </div>
-        {anteriores.length > 0 && <label className="rhcg-datas">Comparar {competenciaLabel(mes.comp)} com
+        {!ocultar && anteriores.length > 0 && <label className="rhcg-datas">Comparar {competenciaLabel(mes.comp)} com
           <select value={refMes?.comp || ""} onChange={e => setCompararCom(e.target.value)}>
             <option value="">Selecionar mês</option>
             {anteriores.map(m => <option value={m.comp} key={m.comp}>{competenciaLabel(m.comp)}{m.parcial ? " · parcial" : ""}</option>)}
@@ -211,13 +230,13 @@ export function CompararGestao({ mes, serie, ocultar, abrirPessoa }: Props) {
           <table><thead><tr><th scope="col">{series[metrica]}</th>
             {colunas.map(x => <th key={chave(x)} scope="col">{nome(x)}</th>)}
           </tr></thead><tbody>
-            {refMes && <tr className="rhcg-total"><th scope="row">Variação<small>Desde {competenciaLabel(refMes.comp)}</small></th>
+            {!ocultar && refMes && <tr className="rhcg-total"><th scope="row">Variação<small>Desde {competenciaLabel(refMes.comp)}</small></th>
               {colunas.map((x, i) => {
                 const antes = refMes.itens[i];
                 const parcial = parciais || refMes.parcial || !!antes?.faltas || (metrica === "estimado" && (vinculos || !!antes?.pendentesClt));
-                return <td key={chave(x)}>{ocultar ? "••••" : parcial ? "Base parcial" :
+                return <td key={chave(x)}>{parcial ? "Base parcial" :
                   diferenca(x[metrica], antes?.[metrica] ?? null, true) || "Sem base"}
-                  <small>Antes · {metrica==="estimado" && antes && semBase(antes) && !ocultar ? "A confirmar" : dinheiro(antes?.[metrica] ?? null)}</small></td>;
+                  <small>Antes · {metrica === "estimado" && antes && semBase(antes) ? "A confirmar" : dinheiro(antes?.[metrica] ?? null)}</small></td>;
               })}
             </tr>}
             {visiveis.slice().reverse().map(m => <tr key={m.comp}>

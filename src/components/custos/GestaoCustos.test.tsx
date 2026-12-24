@@ -106,7 +106,7 @@ it("combina filtros, mantém a parcela individual e suspende estimado e rateio p
   clicar("Filtros (2)");
   selecionar("Verba", "Horas Extras");
   expect(texto()).toContain("Apenas Horas Extras");
-  expect([...div.querySelectorAll("tbody td")].slice(-3).map(texto)).toEqual(["R$ 2,00", "—", "—"]);
+  expect([...div.querySelectorAll("tbody td")].slice(-6).map(texto)).toEqual(["R$ 2,00", "—", "R$ 2,00", "—", "—", "—"]);
   selecionar("Colaborador", "b");
   expect(texto()).toContain("Sem pessoas para os filtros deste mês");
   clicar("Limpar filtros");
@@ -163,7 +163,7 @@ it("atravessa o ano, identifica mês parcial e só calcula variação entre mese
   expect(texto(dialogo())).toContain(compLabelLongo(anterior));
   expect(texto(dialogo())).toContain("Pago R$ 50,00");
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
-  selecionar("Competência", anterior);
+  selecionar("Mês", anterior);
   expect(texto()).toContain("Base conferida");
   expect(texto()).toContain("+R$ 10,00 (25%)");
   expect(texto()).toContain(compLabel(anterior) + " em relação a " + compLabel(inicio));
@@ -189,7 +189,7 @@ it("ao abrir o quadro o cabeçalho e a lista excluem juntos o acerto fora do qua
 });
 
 it("ocultar valores também oculta o sinal da comparação", () => {
-  selecionar("Competência", anterior);
+  selecionar("Mês", anterior);
   expect(texto()).toContain("+R$ 10,00");
   clicar("Ocultar valores");
   expect(texto()).not.toContain("+••");
@@ -230,4 +230,32 @@ it("lista todas as áreas e setores, inclusive os sem baixa, e abre as fichas co
   selecionar("Área","Área 6");
   expect(texto()).toContain("1 área · 1 no quadro");
   expect(grupos()).toHaveLength(1);
+});
+
+it("separa as parcelas do 13º, os honorários e o rateio, mesmo mudando a régua",()=>{
+  const extra=[
+    {...pagamento(anterior,"a",30,"13º Salário"),pagoEm:atual+"-04"},
+    {...pagamento(atual,"a",25,"13º Salário"),pagoEm:atual+"-20"},
+    {...pagamento(anterior,"a",40,"Honorários adicionais"),pagoEm:atual+"-05"},
+  ];
+  const ps=[...pagamentos,...extra];
+  act(()=>root.render(<GestaoCustos fonte={{...fonte,pagamentos:ps,todos:ps}} comp={atual} competencias={[anterior,atual]} escolher={vi.fn()}
+    sessao="" hoje={hoje} esperada={hoje} historico={ps} leitura="pronta" falha={false} plano="erp"
+    abrirAba={abrirAba} abrirFicha={abrirFicha}/>));
+  expect(texto()).toContain("Pagamentos de 01/01/2025");
+  expect(texto()).toContain("R$ 90,00 ÷ 3 pessoas");
+  expect(texto()).toContain("R$ 217,00");
+  clicar("Ver por pessoa");
+  expect(linhas()[0]).toContain("R$ 55,00");
+  expect(linhas()[0]).toContain("R$ 42,00");
+  clicar("Ficha de exemplo · "+ids[0]);
+  expect(texto(dialogo())).toContain("Custo realizado R$ 137,00");
+  expect(texto(dialogo())).toContain("13º salário pago · R$ 55,00");
+  expect(texto(dialogo())).toContain("04/01/2025 · R$ 30,00");
+  expect(texto(dialogo())).toContain("20/01/2025 · R$ 25,00");
+  act(()=>window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"})));
+  selecionar("Período","competencia");
+  expect(texto()).toContain("Vencimentos de 16/01/2025");
+  expect(linhas()[0]).toContain("R$ 25,00");
+  expect(linhas()[0]).not.toContain("R$ 55,00");
 });

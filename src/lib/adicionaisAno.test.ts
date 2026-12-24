@@ -89,6 +89,14 @@ describe("ano de caixa comparado pelo título", () => {
     dados: { ate: "2026-02-28", em: "2026-03-01T08:00:00Z", linhas: [linha, { ...linha, id: "72", dre: false }] },
   };
   const conferir = (ps: Pagamento[], dre = false) => apurarAdicionais(2026, "2026-03-01", [caixa], ps, dre);
+  it("liga subconta renomeada apenas se a baixa do título e o tipo conferem", () => {
+    const c = {...caixa,dados:{...caixa.dados!,linhas:[{...linha,verba:"outra" as const,codigo:"2.1.14.3"}]}};
+    const p = {...pago, tipo:"Limpeza/Faxina",descricao:"2.1.11.3-Limpeza"};
+    const ver = (baixa: Pagamento) => apurarAdicionais(2026,"2026-03-01",[c],[baixa],false).linhas[0];
+    expect(ver(p)).toMatchObject({verba:"limpeza",motivo:""});
+    expect(ver({...p,valor:25}).verba).toBe("outra");
+    expect(ver({...p,tipo:"Outros"}).verba).toBe("outra");
+  });
   const generico = { ...pago, tipo: "Honorários adicionais", descricao: "2.1.14-Honorários adicionais" };
   it("detalha a conta genérica já paga uma única vez, só na consulta", () => {
     const p = Object.freeze({ ...generico, id: "legado", descricao: "Teste · 2.1.11-Penduricalhos" });

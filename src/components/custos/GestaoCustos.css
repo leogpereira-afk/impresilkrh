@@ -84,3 +84,13 @@
 .gc-plot{gap:0}.gc-card{padding:12px}.gc-alert .gc-link{margin:0}.gc-ident>div{flex:1;min-width:135px}
 .silk-faixa.gc-head h1{font-size:20px}.gc-head .silk-acoes{width:100%}}
 @media(max-width:365px){.gc-kpis b{font-size:15px}.gc-kpis span svg,.gc-outline svg,.gc-nav svg{display:none}.gc-kpis button{padding:10px 7px}.gc-nav button{font-size:11px}}
+
+.gc .gc-divisao{padding:11px 16px;background:#edf6fa;border-color:#d1e5f1}
+.gc-divisao .gc-row{margin-top:6px}
+.gc .gc-reparticao{padding:12px 18px 4px}
+.gc-rubricas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.gc-rubricas strong{font-size:16px;overflow-wrap:anywhere}
+.gc-decimo{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 18px;padding:12px;background:#e7f6f4;color:#095a53;border-radius:10px}
+.gc-decimo small{width:100%}
+.gc .gc-composicao div:last-child{color:#075b53;background:#e7f6f4}
+@media(max-width:760px){.gc-rubricas{grid-template-columns:repeat(2,minmax(0,1fr))}.gc .gc-controles .gc-field:first-child{grid-column:auto}.gc .gc-divisao{font-size:12px}}

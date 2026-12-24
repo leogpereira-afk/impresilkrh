@@ -3,8 +3,8 @@ import { AlertTriangle, ShieldAlert, Info, Coins, Lock } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/form";
 import { Pessoa } from "@/components/ui/pessoa";
-import { formatBRL } from "@/lib/format";
-import { compLabel, compLabelLongo } from "@/lib/custos";
+import { formatBRL, formatDate } from "@/lib/format";
+import { compLabel, compLabelLongo, idMubiDe } from "@/lib/custos";
 import { corDoTipo } from "@/lib/folha";
 import { NATUREZAS_SILENCIOSAS, chaveDoAlarme, type GrupoAlterado, type Natureza, type ResumoDaPrevia } from "@/lib/previaFolha";
 import type { Mudanca } from "@/lib/custos";
@@ -371,6 +371,7 @@ export function PreviaFolha({
                       <span className="flex flex-wrap items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: corDoTipo(n.tipo) }} />
                         {compLabel(n.competencia)} · {n.tipo}
+                        {idMubiDe(n) && <span className="text-xs text-slate-600">Título {idMubiDe(n)}{n.pagoEm && " · Baixa " + formatDate(n.pagoEm)}</span>}
                         {n.descricao && <span className="text-[11px] text-slate-400">· {n.descricao}</span>}
                         {n.statusErp && n.statusErp !== "PAGO" && <span className="rounded-full bg-slate-100 px-1.5 text-[10px] text-slate-600">{n.statusErp.toLowerCase()}</span>}
                       </span>

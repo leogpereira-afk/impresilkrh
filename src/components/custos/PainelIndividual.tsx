@@ -32,6 +32,7 @@ import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
 import { competenciaLabel } from "@/lib/folha";
 import { idMubiDe } from "@/lib/custos";
 import { ehSocio } from "@/lib/societario";
+import { ehDecimo } from "@/lib/gestaoCustos";
 import {
   agrupar,
   type Base,
@@ -687,6 +688,10 @@ export function PainelIndividual(props: Props) {
     filtrar([]);
   };
   const total = d.totais;
+  // A lista já está conciliada por título, pessoa e período. O destaque
+  // apenas detalha os ganhos existentes, sem recalcular custos ou reservas.
+  const decimo = d.itens.filter(l => ehDecimo(l.p.tipo));
+  const outrasVerbas = d.itens.filter(l => l.grupo === "outros" && !ehDecimo(l.p.tipo));
   const tem = (...tipos: Grupo[]) => d.itens.some((i) => tipos.includes(i.grupo));
   const selecionar = (g: Grupo) => {
     soHoras(false);
@@ -886,6 +891,32 @@ export function PainelIndividual(props: Props) {
                         </small>
                       </button>
                     </div>
+                    {decimo.length > 0 && (
+                      <section
+                        aria-label="13º salário pago"
+                        className="pi-between mt-3 rounded-xl border border-[var(--line)] bg-[var(--pale)] px-4 py-3"
+                      >
+                        <div>
+                          <h3>13º salário pago · {dinheiro(soma(decimo))}</h3>
+                          <small>Já incluído no total recebido do período</small>
+                        </div>
+                        <div className="pi-line">
+                          {decimo.map(({ p, centavos }) => (
+                            <span key={p.id} className="pi-line rounded-lg bg-[var(--paper)] px-3 py-1">
+                              <small>{p.pagoEm ? formatDate(p.pagoEm) : "Baixa sem data"}</small>
+                              <b>{dinheiro(centavos)}</b>
+                            </span>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          className="pi-link"
+                          onClick={() => mostrar({ rotulo: "13º salário pago", itens: decimo })}
+                        >
+                          Ver lançamentos <ChevronRight />
+                        </button>
+                      </section>
+                    )}
                     <div className="pi-between pi-heading">
                       <div>
                         <h3>{empresa ? "Custo da empresa" : "Ganhos do colaborador"}</h3>
@@ -1043,7 +1074,10 @@ export function PainelIndividual(props: Props) {
                         "Além de salário e adiantamentos",
                         dinheiro(registrados ? total.recebido - total.salario : null),
                       ],
-                      ...(tem("outros") ? [["Outras verbas do período", dinheiro(total.outros)]] : []),
+                      ...(outrasVerbas.length ? [[
+                        decimo.length ? "Outras verbas sem o 13º" : "Outras verbas do período",
+                        dinheiro(soma(outrasVerbas)),
+                      ]] : []),
                       ["Média dos meses com recebimento", haPendencias ? "Série incompleta" : dinheiro(d.media)],
                       [
                         "Média de " + competenciaLabel(d.ultimos[0]) + " a " + competenciaLabel(d.ultimos[5]),
@@ -1095,7 +1129,7 @@ export function PainelIndividual(props: Props) {
                       {d.provisoes.bruto > 0
                         ? (
                           <>
-                            {[["FGTS estimado", d.provisoes.fgts], ["13º", d.provisoes.decimoTerceiro], [
+                            {[["FGTS estimado", d.provisoes.fgts], ["13º estimado", d.provisoes.decimoTerceiro], [
                               "Férias e adicional",
                               d.provisoes.ferias,
                             ]].map(([k, v]) => (

@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import type { Colaborador, Pagamento } from "@/data/types";
 import { AdicionaisAno } from "./AdicionaisAno";
 import { supabase } from "@/lib/supabase";
 
@@ -73,5 +74,79 @@ it("abre as baixas por mês e só dispara a conferência de folha por ação exp
     expect(el.textContent).not.toContain("12,34");
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+const ficha: Colaborador = {
+  id: "ficticia-a", nome: "Pessoa Exemplo", idPessoa: String(41).padStart(6, "0"),
+  fotoDataUrl: "data:image/png;base64,Zm90bw==",
+};
+const homonimo: Colaborador = {
+  id: "ficticia-b", nome: ficha.nome, idPessoa: String(42).padStart(6, "0"),
+};
+const pago: Pagamento = {
+  id: "mubi-81", idMubi: "81", colaboradorId: ficha.id, casadoPor: "id", tipo: "Horas Extras",
+  competencia: "2026-01", statusErp: "PAGO", dataPagamento: "2026-01-31", pagoEm: "2026-01-30", valor: 12.34,
+};
+
+function consulta() {
+  const el = document.createElement("div"), root = createRoot(el);
+  return {
+    async render(pagamentos: Pagamento[], colaboradores = [homonimo, ficha]) {
+      await act(async () => root.render(
+        <AdicionaisAno sessao="teste" hoje="2026-12-03" pagamentos={pagamentos} colaboradores={colaboradores}
+          ocupado={false} conferir={vi.fn()} />
+      ));
+      return el.querySelector("#titulos-adicionais tbody tr")!;
+    },
+    fechar: () => act(async () => root.unmount()),
+  };
+}
+
+it("mostra a foto e o ID da ficha vinculada ao título e mantém os honorários detalhados em uma só linha", async () => {
+  const tela = consulta();
+  try {
+    const linha = await tela.render([{ ...pago, tipo: "Honorários adicionais", descricao: "2.1.14-Honorários adicionais" }]);
+    expect(linha.textContent).toContain("Detalhado pelo Mubi");
+    expect(linha.textContent).toContain(ficha.nome);
+    expect(linha.textContent).toContain("ID " + ficha.idPessoa);
+    expect(linha.textContent).not.toContain(homonimo.idPessoa);
+    expect(linha.querySelector("img")?.getAttribute("src")).toBe(ficha.fotoDataUrl);
+    expect(linha.parentElement?.children).toHaveLength(1);
+    const semFoto = await tela.render([{ ...pago, colaboradorId: homonimo.id, casadoPor: "titulo" }]);
+    expect(semFoto.textContent).toContain("ID " + homonimo.idPessoa);
+    expect(semFoto.textContent).toContain("PE");
+    expect(semFoto.querySelector("img")).toBeNull();
+  } finally {
+    await tela.fechar();
+  }
+});
+
+it("preserva o valor sem revelar a ficha quando o título ou o vínculo não são seguros", async () => {
+  const tela = consulta();
+  try {
+    await tela.render([pago]);
+    const casos: [Pagamento[], Colaborador[]?][] = [
+      [[{ ...pago, valor: 99 }]],
+      [[pago, { ...pago, colaboradorId: homonimo.id }]],
+      [[{ ...pago, casadoPor: "nome" }]],
+      [[{ ...pago, casadoPor: "descricao" }]],
+      [[{ ...pago, casadoPor: undefined }]],
+      [[{ ...pago, id: "mubi-82" }]],
+      [[{ ...pago, manual: true }]],
+      [[pago], [homonimo]],
+      [[pago], [{ ...ficha, ehDirecao: true }]],
+      [[pago], [ficha, { ...homonimo, id: ficha.id }]],
+    ];
+    for (const [pagamentos, colaboradores] of casos) {
+      const linha = await tela.render(pagamentos, colaboradores);
+      expect(linha.textContent).toContain("Pessoa a conferir");
+      expect(linha.textContent).toContain("12,34");
+      expect(linha.textContent).not.toContain(ficha.nome);
+      expect(linha.textContent).not.toContain(ficha.idPessoa);
+      expect(linha.querySelector("img")).toBeNull();
+    }
+  } finally {
+    await tela.fechar();
   }
 });

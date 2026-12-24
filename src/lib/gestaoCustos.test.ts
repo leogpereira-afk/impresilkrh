@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Colaborador, Pagamento } from "@/data/types";
-import { mesGestao, semFiltros, type FonteGestao } from "./gestaoCustos";
+import { fonteDoPeriodo, mesGestao, semFiltros, type FonteGestao } from "./gestaoCustos";
 import { semCopiasDeBaixas } from "./painelIndividual";
 import { mesDaEquipe } from "./provisaoEquipe";
 import { quantosNoQuadro } from "./quadroNoMes";
@@ -65,10 +65,10 @@ describe("Gestão por competência da folha", () => {
     const recorte = mesGestao(fonte, comp, { ...semFiltros, area: "Produção", setor: "Corte",
       contrato: "CLT", pessoa: "x", cargo: "Operação", situacao: "pagos" });
     expect(fonte.rateio).toHaveBeenCalledWith(comp, quantosNoQuadro(fonte.colaboradores, comp, fonte.todos));
-    expect(recorte).toMatchObject({ divisor: 3, quadro: 1, pagos: 1, pago: 140, rateio: 100 / 3 });
+    expect(recorte).toMatchObject({ divisor: 3, quadro: 1, pagos: 1, pago: 140, rateio: 33.34 });
     expect(recorte.linhas[0].pessoa.id).toBe("x");
     expect(recorte.linhas[0].lancamentos).toHaveLength(7);
-    expect(mesGestao(fonte, comp, { ...semFiltros, setor: "Corte" }).rateio).toBeCloseTo(200 / 3);
+    expect(mesGestao(fonte, comp, { ...semFiltros, setor: "Corte" }).rateio).toBeCloseTo(66.67);
     expect(mesGestao(fonte, comp, { ...semFiltros, situacao: "quadro" }).pago).toBe(328);
     expect(mesGestao(fonte, comp, { ...semFiltros, situacao: "fora" })).toMatchObject({
       quadro: 0, fora: 1, pagos: 1, pago: 16, rateio: null,
@@ -158,5 +158,55 @@ describe("Gestão por competência da folha", () => {
     const mes = mesGestao(fonte, "2026-02");
     expect(mes.pago).toBe(40);
     expect(mes.linhas.flatMap(l => l.lancamentos).map(p => p.id)).toEqual(["mubi-teste"]);
+  });
+});
+
+describe("realizado por pessoa", () => {
+  it("soma encargos uma vez, reparte até o último centavo e mantém os acertos fora do quadro", () => {
+    const fonte = exemplo();
+    const m = mesGestao(fonte, comp);
+    expect(m).toMatchObject({pago:344, encargos:9, coletivo:100, rateio:100, realizado:453});
+    expect(m.linhas.map(l=>l.realizado)).toEqual([182.34,221.33,33.33,16]);
+    expect(mesGestao(fonte,comp,{...semFiltros,situacao:"quadro"}).realizado).toBe(437);
+    expect(mesGestao(fonte,comp,{...semFiltros,tipo:"Comissão"}).realizado).toBeNull();
+    fonte.colaboradores.reverse();
+    expect(mesGestao(fonte,comp,{...semFiltros,pessoa:"x"}).rateio).toBe(33.34);
+    fonte.rateio=()=>-1;
+    expect(mesGestao(fonte,comp).rateio).toBe(-1);
+  });
+
+  it("mantém os pagamentos do dia 1 ao dia 15, destaca o 13º e não soma provisão nem baixas futuras", () => {
+    const fonte=exemplo();
+    const dia={competencia:"2025-10",pagoEm:"2025-11-03",dataPagamento:"2025-11-02"};
+    const ps=[
+      linha("x","Honorários adicionais",7,dia),linha("x","13º Salário",20,dia),
+      linha("x","13º Salário",10,{id:"outra",pagoEm:"2025-11-18"}),
+      linha("x","Outros",11,dia),linha("x","Salário",100,{pagoEm:"2025-11-19"}),
+      linha("x","Comissão",19,{pagoEm:"2025-12-01"}),linha("x","Bônus",1),
+      linha("x","Diária",5,{...dia,statusErp:"ABERTO"}),
+    ];
+    fonte.pagamentos=ps;
+    const apurar=(modo:"baixa"|"competencia")=>mesGestao(fonteDoPeriodo(fonte,modo,"2025-11-22",2025,[],ps),comp);
+    const mes=apurar("baixa");
+    expect(mes).toMatchObject({pago:148,decimo:30,adicionais:7,outros:11,realizado:248});
+    expect(mes.linhas[0].lancamentos[0].competencia).toBe("2025-10");
+    expect(mes.setores.find(s=>s.nome==="Corte")?.decimo).toBe(30);
+    expect(apurar("competencia").decimo).toBe(10);
+    expect(ps[0].competencia).toBe("2025-10");
+  });
+
+  it("confirma o rateio no caixa por conta, sem títulos pessoais, conflitos ou pendências do plano",()=>{
+    const fonte=exemplo();
+    fonte.contasGerais=()=>["1","2","3","4","5"].map(codigo=>({codigo,nome:"Despesa "+codigo,valor:7}));
+    fonte.todos=[linha("x","Outros",7,{idMubi:"pessoal"})];
+    const baixas=["certo","pessoal","conflito","repetido","repetido"].map((id,i)=>({
+      id,codigo:String(Math.min(i+1,4)),verba:"pessoal" as const,centavos:700,dia:comp+"-02",dre:true,vencimento:null,
+    }));
+    const dia=comp+"-20";
+    const dados={ate:dia,em:dia,empresas:{propria:5,outra:0,ausente:0,numero:0,conflito:0},linhas:[],outras:baixas,conflitos:["conflito"]};
+    fonte.dadosCaixa=[{mes:comp,estado:"concluida",caixa:true,rodada:dia,dados}];
+    expect(mesGestao(fonte,comp)).toMatchObject({rateio:7,realizado:360,pendentesRateio:4,parcial:true});
+    dados.empresas.conflito=1;
+    expect(mesGestao(fonte,comp)).toMatchObject({rateio:null,pendentesRateio:5});
   });
 });
