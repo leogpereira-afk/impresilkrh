@@ -1,3 +1,5 @@
+import { GestaoCustos } from "@/components/custos/GestaoCustos";
+import type { FonteGestao } from "@/lib/gestaoCustos";
 import { PainelIndividual } from "@/components/custos/PainelIndividual";
 import { useAbaNaUrl } from "@/lib/useAbaNaUrl";
 import { CaixaEmpresa } from "@/components/custos/CaixaEmpresa";
@@ -130,7 +132,7 @@ const TOM_CLASSES: Record<Tom, string> = {
 let ultimaFalhaMubi: { competencia: string; em: number } | null = null;
 const ESPERA_APOS_FALHA_MS = 30 * 60 * 1000;
 
-const ABAS = ["custos", "global", "adicionais", "encargos", "societarias", "relatorios", "sync", "viagens"];
+const ABAS = ["gestao", "custos", "global", "adicionais", "encargos", "societarias", "relatorios", "sync", "viagens"];
 
 export default function Custos() {
   const sessao = useSessao();
@@ -203,9 +205,11 @@ export default function Custos() {
   const [comp, setComp] = useState("");
   // Aba ativa controlada por fora: os chips de "está atualizado?" precisam
   // mandar abrir Sincronização ou Custo Global antes de rolar até o alvo.
-  const [abaSalva, setAba] = useAbaNaUrl("custos:aba", ABAS, "global");
+  const [abaSalva, setAba] = useAbaNaUrl("custos:aba", ABAS, "gestao");
   const [parametros] = useSearchParams();
-  const aba = abaSalva === "sync" && parametros.get("aba") !== "sync" ? "global" : abaSalva;
+  const aba = (abaSalva === "sync" && parametros.get("aba") !== "sync") ||
+    (abaSalva === "societarias" && !ehMaster(sessao)) ? "gestao" : abaSalva;
+  const [reuniao, setReuniao] = useState(false);
   // Declarado aqui em cima porque o quadro do mês (ativosOrdenados) precisa dele.
   const { leitura, diaria, esperada, semSituacao, incompletas, sessaoFinanceira } =
     useFolhaAutomatica(podeGerir(sessao) ? sessao : null, hojeFolha, d.colaboradores, semCopias);
@@ -749,7 +753,7 @@ export default function Custos() {
   // abertura, respeitando o intervalo de 6 horas para a mesma competência.
   const jaBuscouRef = useRef(false);
   useEffect(() => {
-    if (leitura.estado !== "pronta" || aba === "adicionais" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
+    if (leitura.estado !== "pronta" || aba === "adicionais" || aba === "gestao" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
     if (compAtiva >= INICIO_FOLHA_DIARIA || diaria.some(m => m.competencia === compAtiva)) {
       jaBuscouRef.current = true;
       return;
@@ -776,7 +780,7 @@ export default function Custos() {
   // uma tentativa por mês a cada 6 horas; falha fica quieta e espera.
   const planoAutoRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (leitura.estado !== "pronta" || aba === "adicionais" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
+    if (leitura.estado !== "pronta" || aba === "adicionais" || aba === "gestao" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
     if (planoAutoRef.current.has(compAtiva)) return;
     const temFolha = (pagamentos as Pagamento[]).some((p) => p.competencia === compAtiva);
     const temPlano = (planoContas as ContaPlano[]).some((p) => p.competencia === compAtiva);
@@ -1534,6 +1538,22 @@ export default function Custos() {
     setAddLanc(false);
   };
 
+  // Consulta pura sobre o mesmo universo de títulos usado no demonstrativo.
+  // Trocar filtros do painel não dispara busca nem gravação do plano do ERP.
+  const fonteGestao = useMemo<FonteGestao>(() => ({
+    colaboradores: d.colaboradores, pagamentos: pagamentosDaEquipe, todos: pagamentos,
+    nomeArea: d.nomeArea, nomeCargo: d.nomeCargo, nomeStatus: d.nomeStatus,
+    rateio: (mes, n) => {
+      if (!n || !infoDoMes(mes).plano) return null;
+      const t = totaisDoMes(planoContas, mapaClasse, mes, n, vinculosSocio);
+      return t.contasRateio.length ? t.rateio : null;
+    },
+    parcial: mes => leitura.estado !== "pronta" || incompletas.has(mes) ||
+      mes > hojeIso || !infoDoMes(mes).folha ||
+      conferirCompetencia(mes, baixas, d.colaboradores).estado !== "completa" ||
+      coberturaFolha(mes, d.colaboradores, semCopias, diaria?.find(r => r.competencia === mes)).parcial,
+  }), [d, pagamentosDaEquipe, pagamentos, infoDoMes, planoContas, mapaClasse, vinculosSocio, leitura.estado, incompletas, hojeIso, baixas, semCopias, diaria]);
+
   // ---------- Guard (após os hooks) ----------
   if (!podeGerir(sessao)) {
     return (
@@ -1552,6 +1572,11 @@ export default function Custos() {
     ? "Os dados da folha aparecerão aqui assim que a sincronização diária trouxer pagamentos."
     : "Confira as datas dos pagamentos e do plano de contas em Importação e conferência.";
   const aguardando = leitura.estado === "inicial" || leitura.estado === "lendo";
+  const semVinculoNaBase = !provisoesMes.bruto && pagsDoMes.some(p => {
+    const ficha = d.colabById.get(p.colaboradorId);
+    return ficha && contratoDaFicha(ficha, d.nomeStatus(ficha.statusId)) === "A confirmar" &&
+      (p.tipo === "Salário" || p.tipo === "Adiantamento");
+  });
   const avisoLeitura = leitura.estado === "erro" ? (
     <div role="alert" className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
       <div><strong>Não foi possível sincronizar os dados do RH.</strong>
@@ -1683,11 +1708,25 @@ export default function Custos() {
     <div>
       <PageHeader
         title="Financeiro do RH"
-        description="Quanto custa cada colaborador e a equipe — folha real, rateio e encargos, mês a mês."
-      />
+        className="gc-head"
+      >
+        <label>Área financeira
+          <select value={aba} disabled={aba === "gestao" && reuniao} onChange={e=>setAba(e.target.value)}>
+            <option value="gestao">Painel de gestão</option>
+            <option value="global">Caixa e folha</option>
+            <option value="custos">Por pessoa</option>
+            <option value="adicionais">Adicionais do ano</option>
+            <option value="encargos">Reservas estimadas</option>
+            {ehMaster(sessao) && <option value="societarias">Pagamentos societários</option>}
+            <option value="relatorios">Relatórios financeiros</option>
+            <option value="sync">Importação e conferência</option>
+            <option value="viagens">Viagens e diárias</option>
+          </select>
+        </label>
+      </PageHeader>
 
       {avisoLeitura}
-      {aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
+      {aba !== "gestao" && aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
 
       <div aria-live="polite" className="mb-3">
             {varrendo && (
@@ -1723,14 +1762,22 @@ export default function Custos() {
                 onClick={() => void buscarHistorico(repetirMeses)}>Tentar de novo · {repetirMeses.length} mês(es)</button>}
             </div>}
       </div>
-      <Tabs
-        navegacao="quebrar"
+      {aba === "gestao" ? (
+        !sessaoFinanceira ? <p role="status">A consulta gerencial exige acesso do RH.</p> :
+        !compAtiva || !competencias.length ? <EmptyState title={tituloVazio} description={textoVazio}/> :
+        <GestaoCustos key={sessaoFinanceira} fonte={fonteGestao} comp={compAtiva} competencias={competencias}
+          escolher={setComp} sessao={sessaoFinanceira} esperada={esperada} hoje={hojeFolha}
+          historico={historicoEquipe} rodada={rodadaDoMes} leitura={leitura.estado} falha={semSituacao}
+          plano={infoDoMes(compAtiva).plano} abrirAba={setAba} reuniao={reuniao} aoOcultar={setReuniao}
+          abrirFicha={id=>{setMostrarInativos(true);setColabId(id);setAba("custos");}}/>
+      ) : <Tabs
+        navegacao="abas"
         ativa={aba}
         aoMudar={setAba}
         abas={[
           {
             id: "global",
-            label: "Visão geral",
+            label: "Caixa e folha",
             icon: <Layers className="h-4 w-4" />,
             conteudo: semPlano ? (
               <EmptyState
@@ -1778,10 +1825,10 @@ export default function Custos() {
                       />
                       <StatCard
                         label="Provisões estimadas"
-                        value={parcial && !cobertura.pagos ? "—" : formatBRL(provisoesMes.total - fgtsLancadoMes)}
+                        value={semVinculoNaBase ? "A confirmar" : parcial && !cobertura.pagos ? "—" : formatBRL(provisoesMes.total - fgtsLancadoMes)}
                         accent="blue"
                         icon={<ShieldCheck className="h-4 w-4" />}
-                        hint={`FGTS 8% + 13º + férias sobre ${formatBRL(provisoesMes.bruto)} (salário + adiantamento apenas de CLT)`}
+                        hint={semVinculoNaBase ? "Sem base CLT confirmada para reservas" : `FGTS 8% + 13º + férias sobre ${formatBRL(provisoesMes.bruto)} (salário + adiantamento apenas de CLT)`}
                         title="Estimativa. Hora extra, comissão, diária e demais verbas não entram nesta base — decisão de 07/2026."
                       />
                       <StatCard
@@ -1789,7 +1836,7 @@ export default function Custos() {
                         value={parcial && !cobertura.pagos ? "Sem baixa" : formatBRL(pagoMes + provisoesMes.total)}
                         accent="gold"
                         icon={<Coins className="h-4 w-4" />}
-                        hint={fgtsLancadoMes ? `Pago + reservas CLT + ${formatBRL(fgtsLancadoMes)} de FGTS lançado` : "Pago + reservas CLT"}
+                        hint={semVinculoNaBase ? "Parcial. Faltam vínculos para estimar as reservas." : fgtsLancadoMes ? `Pago + reservas CLT + ${formatBRL(fgtsLancadoMes)} de FGTS lançado` : "Pago + reservas CLT"}
                       />
                       <StatCard
                         label={variacao.compAnterior ? `Contra ${compLabel(variacao.compAnterior)}` : "Contra o mês anterior"}
@@ -3028,7 +3075,7 @@ export default function Custos() {
             conteudo: <ViagensPainel />,
           },
         ]}
-      />
+      />}
 
       {planoPrev && (() => {
         const cp = planoPrev.comparacao;

@@ -31,6 +31,9 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
     <span className="font-bold tabular-nums">{reais(base?.pessoal ?? null)}</span>
     <span className="w-full text-xs text-white/85">{fonte} · Grupo 2.1 com encargos e despesas coletivas</span>
   </div>;
+  const recorte = caixa.meses.filter(m => m.mes <= atual.mes);
+  const lidos = recorte.filter(m => m.base);
+  const acumulado = lidos.length ? lidos.reduce((n, m) => n + m.base!.pessoal, 0) : null;
   const contas = new Map<string, number>();
   for (const l of linhas) {
     const chave = l.codigo + " · " + grupos[l.verba];
@@ -55,7 +58,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
             ["Total pago no mês", base?.pessoal, "Grupo 2.1 do Mubi"],
             ["Salários e adiantamentos", salAd, "Incluídos no total do mês"],
             ["Adicionais", base?.adicionais, "Incluídos no total do mês"],
-            ["Acumulado de " + ano, caixa.total, caixa.lidos + " de " + caixa.meses.length + " meses com dados"],
+            ["Acumulado até " + nomeMes(atual.mes), acumulado, lidos.length + " de " + recorte.length + " meses com dados" + (recorte.some(m=>m.anterior||!m.base) ? " · com ressalvas" : "")],
           ].map(([titulo, valor, legenda], i) => <div key={i} className={"min-w-0 rounded-xl p-2.5 sm:p-3 " + (i === 0 ? "bg-teal-50 text-teal-950" : "bg-slate-50 text-brand-ink")}>
             <div className="flex min-h-8 items-center text-xs font-medium sm:min-h-0">{titulo}</div>
             <div className="my-1 break-words text-[13px] font-semibold tabular-nums sm:text-lg">{reais(typeof valor === "number" ? valor : null)}</div>
@@ -76,6 +79,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
             {atual.copias > 0 && <>{atual.copias} cópia(s) idêntica(s) ignorada(s). </>}
             {atual.semEmpresa > 0 && <>{atual.semEmpresa} título(s) sem empresa comprovada. </>}
             {divergente && atual.api && <>A API mostra {reais(atual.api.pessoal)} até {formatDate(atual.api.ate)}. </>}
+            {divergente && atual.api && atual.api.ate === base.ate && <>A diferença da API em relação ao relatório é {reais(atual.api.pessoal - base.pessoal)}. </>}
             A diferença entre os sistemas não comprova saldo a pagar.
           </p>}
           <div className="mt-3 overflow-x-auto">
@@ -88,7 +92,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
                 <td>{reais(m.base?.pessoal ?? null)}</td><td>{reais(m.base?.adicionais ?? null)}</td>
                 <td>{reais(m.salAd)}</td><td>{reais(m.base ? m.rh : null)}</td><td>{reais(m.salAd == null ? null : m.salAd - m.rh)}</td>
               </tr>)}</tbody>
-              <tfoot className="bg-slate-100 font-semibold"><tr><th colSpan={2}>Meses com dados</th>
+              <tfoot className="bg-slate-100 font-semibold"><tr><th colSpan={2}>Total do ano · {caixa.lidos} meses com dados</th>
                 {[caixa.total, caixa.adicionais, caixa.salAd, caixa.rh, somaRh].map((n,i) => <td key={i}>{reais(n)}</td>)}</tr></tfoot>
             </table>
           </div>

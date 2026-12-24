@@ -1,0 +1,196 @@
+// Pessoas, IDs, períodos e pagamentos fictícios. Nenhum acesso ao RH ou ao ERP.
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CaixaMes } from "@/lib/adicionaisAno";
+import type { FonteGestao } from "@/lib/gestaoCustos";
+import { compLabel, compLabelLongo } from "@/lib/custos";
+import { GestaoCustos } from "./GestaoCustos";
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock("@/lib/useConsultaFolha", () => ({
+  useCaixaAno: (ano: number) => ({ dados: ano === 2025 ? [caixa] : [], erro: false }),
+}));
+vi.mock("@/lib/store", () => ({ useColecao: () => ({ items: [] }) }));
+
+const [inicio, anterior, atual] = ["2024-11", "2024-12", "2025-01"];
+const hoje = atual + "-31";
+const caixa: CaixaMes = {
+  mes: atual, rodada: hoje, estado: "concluida", caixa: false,
+  controle: { ate: hoje, pessoal: 7500, salario: 7500, adiantamento: 0, adicionais: 0 },
+  dados: {
+    em: hoje, ate: hoje, empresas: { propria: 1, outra: 0, numero: 0, conflito: 0, ausente: 0 }, linhas: [],
+    outras: [{ id: "simulado", codigo: "2.1.4", verba: "salario", centavos: 8000, dia: hoje, dre: true, vencimento: hoje }],
+  },
+};
+const ids = [1, 2, 3].map(n => String(n).padStart(6, "0"));
+const colaboradores = ["a", "b", "c"].map((id, i) => ({
+  id, nome: i < 2 ? "Ficha de exemplo" : "Ficha sem baixa", idPessoa: ids[i],
+  areaId: i < 2 ? "Fábrica" : "Loja", setor: ["Corte", "Montagem", ""][i],
+  salario: 86 + i, tipoContrato: "CLT", dataAdmissao: "2024-03-01",
+}));
+const pagamento = (competencia: string, colaboradorId: string, valor: number, tipo = "Salário") => ({
+  id: competencia + colaboradorId + tipo, colaboradorId, competencia, valor, tipo,
+  dataPagamento: competencia + "-05", pagoEm: competencia + "-06", reservaClt: true,
+});
+const pagamentos = [
+  pagamento(inicio, "a", 10), pagamento(inicio, "b", 20), pagamento(inicio, "c", 10),
+  pagamento(anterior, "a", 15), pagamento(anterior, "b", 25), pagamento(anterior, "c", 10),
+  pagamento(atual, "a", 10), pagamento(atual, "a", 2, "Horas Extras"), pagamento(atual, "b", 20),
+];
+const fonte: FonteGestao = {
+  colaboradores, pagamentos, todos: pagamentos, nomeArea: id => id, nomeCargo: () => "Função fictícia",
+  nomeStatus: () => "", rateio: () => 90, parcial: comp => ![anterior, inicio].includes(comp),
+};
+const abrirAba = vi.fn(), abrirFicha = vi.fn();
+function Painel() {
+  const [comp, escolher] = useState(atual);
+  return <GestaoCustos fonte={fonte} comp={comp} competencias={[inicio, anterior, atual]} escolher={escolher}
+    sessao="" hoje={hoje} esperada={hoje} historico={pagamentos} leitura="pronta" falha={false} plano="erp"
+    abrirAba={abrirAba} abrirFicha={abrirFicha}/>;
+}
+
+let div: HTMLDivElement, root: Root;
+beforeEach(() => {
+  vi.clearAllMocks();
+  div = document.createElement("div");
+  document.body.append(div);
+  root = createRoot(div);
+  act(() => root.render(<Painel/>));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  div.remove();
+});
+
+const texto = (el: Element = div) => el.textContent!.replace(/\s+/g, " ").trim();
+const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+function clicar(rotulo: string, el: Element = div) {
+  const alvo = [...el.querySelectorAll("button")].find(b => texto(b) === rotulo);
+  expect(alvo, rotulo).toBeDefined();
+  act(() => alvo!.click());
+}
+function selecionar(rotulo: string, valor: string) {
+  const campo = [...div.querySelectorAll("label")].find(l => l.firstChild?.textContent === rotulo)!.querySelector("select")!;
+  act(() => { campo.value = valor; campo.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(campo.value).toBe(valor);
+}
+const linhas = (el: Element = div) => [...el.querySelectorAll("tbody tr")].map(texto);
+
+it("parte do setor, distingue homônimos pelo ID, retorna ao grupo e abre o demonstrativo correto", () => {
+  expect(texto()).toContain("Base parcial · 2 de 3 com baixa no quadro");
+  clicar("Por setor");
+  clicar("Setores");
+  expect(linhas().some(l => l.startsWith("Sem setor"))).toBe(true);
+  clicar("Corte");
+  expect(texto(dialogo())).toContain("Pago R$ 12,00");
+  expect(texto(dialogo())).not.toContain(ids[1]);
+  const pessoa = "Ficha de exemplo · " + ids[0];
+  clicar(pessoa, dialogo());
+  expect(texto(dialogo())).toContain("Salário contratual atual R$ 86,00");
+  expect(linhas(dialogo()).some(l => l.includes("Horas Extras") && l.includes("R$ 2,00"))).toBe(true);
+  clicar("Voltar à lista", dialogo());
+  expect(texto(dialogo().querySelector("h2")!)).toBe("Corte");
+  clicar(pessoa, dialogo());
+  clicar("Abrir demonstrativo completo", dialogo());
+  expect(abrirFicha).toHaveBeenCalledWith("a");
+});
+
+it("combina filtros, mantém a parcela individual e suspende estimado e rateio por verba", () => {
+  clicar("Pessoas");
+  selecionar("Área", "Fábrica");
+  expect(linhas()).toHaveLength(2);
+  selecionar("Setor", "Corte");
+  expect(linhas()).toHaveLength(1);
+  expect(linhas()[0]).toContain("R$ 30,00");
+  clicar("Filtros (2)");
+  selecionar("Verba", "Horas Extras");
+  expect(texto()).toContain("Apenas Horas Extras");
+  expect([...div.querySelectorAll("tbody td")].slice(-3).map(texto)).toEqual(["R$ 2,00", "—", "—"]);
+  selecionar("Colaborador", "b");
+  expect(texto()).toContain("Sem pessoas para os filtros deste mês");
+  clicar("Limpar filtros");
+  expect(linhas()).toHaveLength(3);
+  selecionar("Colaborador", "b");
+  expect(linhas()).toHaveLength(1);
+  expect(linhas()[0]).toContain(ids[1]);
+});
+
+it("audita o caixa da empresa sem somá-lo à folha filtrada e abre só pendências sem atribuir zero", () => {
+  selecionar("Setor", "Corte");
+  expect(texto()).toContain("Caixa com divergência");
+  expect(texto()).toContain("1 de 1 com baixa no quadro");
+  clicar("Conferir");
+  expect(texto()).toContain("2 de 3 no quadro com baixa");
+  expect(texto()).toContain("Relatório até 31/01/2025 · R$ 75,00");
+  expect(texto()).toContain("API até 31/01/2025 · R$ 80,00");
+  expect(texto()).toContain("Diferença no mesmo corte R$ 5,00");
+  clicar("Ver equipe sem baixa");
+  expect(linhas()).toHaveLength(1);
+  expect(linhas()[0]).toContain("Sem baixa");
+  expect(texto(div.querySelectorAll("tbody td")[2])).toBe("—");
+  clicar("Ficha sem baixa · " + ids[2]);
+  expect(texto(dialogo())).toContain("Pago —");
+  expect(texto(dialogo())).toContain("Sem lançamento identificado");
+});
+
+it("oculta valores nos gráficos, no caixa, na ficha e nos atributos, inclusive em outras abas", () => {
+  clicar("Ocultar valores");
+  expect(texto()).toContain("••••");
+  expect(div.innerHTML).not.toContain("R$");
+  expect(div.querySelector(".gc-track, .gc-strip i")).toBeNull();
+  clicar("Auditoria");
+  expect(div.innerHTML).not.toContain("R$");
+  expect(texto()).not.toContain("Abrir caixa e folha");
+  clicar("Pessoas");
+  clicar("Ficha de exemplo · " + ids[1]);
+  expect(dialogo().innerHTML).not.toMatch(/R\$|87,00|20,00|Abrir demonstrativo completo/);
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(dialogo()).toBeNull();
+  clicar("Mostrar valores");
+  expect(texto()).toContain("R$ 20,00");
+});
+
+it("atravessa o ano, identifica mês parcial e só calcula variação entre meses conferidos", () => {
+  clicar("Evolução");
+  clicar("3 meses");
+  const barras = () => div.querySelectorAll<HTMLButtonElement>(".gc-plot button");
+  expect(barras()).toHaveLength(3);
+  expect(barras()[2].getAttribute("aria-label")).toContain("Parcial");
+  expect(texto()).toContain("Sem comparação fechada");
+  expect(texto()).toContain("Soma conhecida · R$ 122,00 em 3 de 3 meses");
+  act(() => barras()[1].click());
+  expect(texto(dialogo())).toContain(compLabelLongo(anterior));
+  expect(texto(dialogo())).toContain("Pago R$ 50,00");
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  selecionar("Competência", anterior);
+  expect(texto()).toContain("Base conferida");
+  expect(texto()).toContain("+R$ 10,00 (25%)");
+  expect(texto()).toContain(compLabel(anterior) + " em relação a " + compLabel(inicio));
+});
+
+it("não abre o demonstrativo em outra competência se faltar o mês do histórico", () => {
+  const barras = div.querySelectorAll<HTMLButtonElement>(".gc-plot button");
+  act(() => barras[barras.length-4].click());
+  clicar("Ficha de exemplo · " + ids[0], dialogo());
+  expect(texto(dialogo())).not.toContain("Abrir demonstrativo completo");
+  expect(texto(dialogo())).toContain("Competência indisponível");
+});
+
+it("ao abrir o quadro o cabeçalho e a lista excluem juntos o acerto fora do quadro", () => {
+  const comSaida = { ...fonte, colaboradores: colaboradores.map(c => c.id==="b" ? {...c,dataDesligamento:"2024-11-04"} : c) };
+  act(() => root.render(<GestaoCustos fonte={comSaida} comp={atual} competencias={[atual]} escolher={vi.fn()}
+    sessao="" hoje={hoje} esperada={hoje} historico={pagamentos} leitura="pronta" falha={false} plano="erp"
+    abrirAba={abrirAba} abrirFicha={abrirFicha}/>));
+  expect(texto()).toContain("R$ 32,00");
+  act(() => div.querySelectorAll<HTMLButtonElement>(".gc-kpis button")[2].click());
+  expect(texto(dialogo())).toContain("Pago R$ 12,00");
+  expect(texto(dialogo())).not.toContain(ids[1]);
+});
+
+it("ocultar valores também oculta o sinal da comparação", () => {
+  selecionar("Competência", anterior);
+  expect(texto()).toContain("+R$ 10,00");
+  clicar("Ocultar valores");
+  expect(texto()).not.toContain("+••");
+});
