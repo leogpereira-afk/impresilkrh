@@ -194,3 +194,40 @@ it("ocultar valores também oculta o sinal da comparação", () => {
   clicar("Ocultar valores");
   expect(texto()).not.toContain("+••");
 });
+
+it("lista todas as áreas e setores, inclusive os sem baixa, e abre as fichas com foto", () => {
+  const foto = "data:image/png;base64,AA==";
+  const quadro = Array.from({length: 8}, (_,i) => ({
+    ...colaboradores[0], id: "p"+i, idPessoa:String(101+i).padStart(6,"0"), nome:"Equipe "+i,
+    areaId: i === 7 ? "" : "Área "+i, setor: i===7 ? "" : "Setor "+i,
+    fotoDataUrl: i===7 ? foto : undefined,
+  }));
+  const pagos = quadro.slice(0,4).map(c => pagamento(atual,c.id,1));
+  const fonteTeste = {...fonte,colaboradores:quadro,pagamentos:pagos,todos:pagos};
+  act(() => root.render(<GestaoCustos fonte={fonteTeste} comp={atual} competencias={[atual]} escolher={vi.fn()}
+    sessao="" hoje={hoje} esperada={hoje} historico={pagos} leitura="pronta" falha={false} plano="erp"
+    abrirAba={abrirAba} abrirFicha={abrirFicha}/>));
+  const grupos = () => [...div.querySelectorAll<HTMLButtonElement>(".gc-ranking button")];
+  expect(grupos()).toHaveLength(8);
+  expect(texto()).toContain("8 áreas · 8 no quadro");
+  expect(grupos().filter(b=>texto(b).includes("1 sem baixa"))).toHaveLength(4);
+  clicar("Setores");
+  expect(texto()).toContain("8 setores · 8 no quadro");
+  act(() => grupos().find(b=>texto(b).includes("Sem setor"))!.click());
+  expect(dialogo().querySelectorAll("tbody .gc-colaborador")).toHaveLength(1);
+  expect(dialogo().querySelector("img")?.getAttribute("src")).toBe(foto);
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  clicar("4 sem baixa");
+  expect(linhas(dialogo())).toHaveLength(4);
+  expect(linhas(dialogo()).every(l=>l.includes("Sem baixa"))).toBe(true);
+  expect(dialogo().querySelectorAll("img")).toHaveLength(1);
+  clicar("Equipe 7 · "+quadro[7].idPessoa,dialogo());
+  expect(dialogo().querySelector("img")?.getAttribute("src")).toBe(foto);
+  clicar("Voltar à lista",dialogo());
+  expect(linhas(dialogo())).toHaveLength(4);
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  clicar("Áreas");
+  selecionar("Área","Área 6");
+  expect(texto()).toContain("1 área · 1 no quadro");
+  expect(grupos()).toHaveLength(1);
+});

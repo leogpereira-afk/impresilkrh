@@ -6,10 +6,11 @@ import { idDaPessoa } from "@/lib/identidade";
 import { formatBRL, formatDate, tempoDeCasa } from "@/lib/format";
 import { grupo, semBase, mesGestao, semFiltros, type FiltrosGestao, type FonteGestao, type GrupoGestao, type MesGestao, type LinhaGestao, type ResumoGestao } from "@/lib/gestaoCustos";
 import { moverMes, listarMeses, intervaloDoMes } from "@/lib/painelIndividual";
-import { leituraDoDia, type MesDiario } from "@/lib/folhaDiaria";
+import { leituraDoDia, motivosDaConsulta, type MesDiario } from "@/lib/folhaDiaria";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { useColecao } from "@/lib/store";
+import { Avatar } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { CompararGestao } from "./CompararGestao";
 import "./GestaoCustos.css";
@@ -29,6 +30,11 @@ type Props = {
 const media = (n:number|null, divisor:number) => n===null || !divisor ? null : n/divisor;
 const pct = (n:number|null,t:number|null)=> n===null || t===null || t<=0 ? "—" : (n*100/t).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
 const nome = (p:Colaborador) => p.nome+" · "+(idDaPessoa(p)||"sem ID");
+const buscaSimples = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+function Foto({pessoa, grande=false}:{pessoa:Colaborador;grande?:boolean}) {
+  const foto=pessoa.fotoDataUrl?.startsWith("data:image/") ? pessoa.fotoDataUrl : undefined;
+  return <span aria-hidden="true" className="gc-foto"><Avatar nome={pessoa.nome} foto={foto} size={grande?"lg":"sm"}/></span>;
+}
 const indice = (n:number|null,total:number) => Math.min(100,Math.abs(n??0)*100/Math.max(1,total));
 const unicos = (v:string[])=>[...new Set(v)].filter(Boolean).sort((a,b)=>a.localeCompare(b,"pt-BR"));
 const categorias = [
@@ -56,8 +62,10 @@ function Serie({serie,ocultar,brl,abrir}:{serie:MesGestao[];ocultar:boolean;brl:
 function Lista({linhas,brl,abrir}:{linhas:LinhaGestao[];brl:Dinheiro;abrir:(id:string)=>void}){
   return <div className="gc-over"><table className="gc-table"><thead><tr><th>Pessoa e ID</th><th>Área / setor</th><th>Vínculo</th><th>Pago</th><th>Estimado</th><th>Rateio</th></tr></thead>
     <tbody>{linhas.map(l=><tr key={l.pessoa.id}>
-      <th><button type="button" className="gc-link" onClick={()=>abrir(l.pessoa.id)}>{nome(l.pessoa)} <ChevronRight size={14}/></button>
-        <small>{l.cargo}{l.fora?" · Fora do quadro":l.faltas?" · Sem baixa":""}</small></th>
+      <th><div className="gc-colaborador"><Foto pessoa={l.pessoa}/><div>
+        <button type="button" className="gc-link" onClick={()=>abrir(l.pessoa.id)}>{nome(l.pessoa)} <ChevronRight size={14}/></button>
+        <small>{l.cargo}{l.fora?" · Fora do quadro":l.faltas?" · Sem baixa":" · Com baixa"}</small>
+      </div></div></th>
       <td>{l.area}<small>{l.setor}</small></td><td>{l.contrato}</td><td>{brl(l.pago)}</td>
       <td>{semBase(l)?"A confirmar":brl(l.estimado)}</td><td>{brl(l.rateio)}</td>
     </tr>)}</tbody></table>{!linhas.length&&<p className="gc-info">Nenhuma pessoa neste recorte.</p>}</div>;
@@ -70,7 +78,7 @@ function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGes
   const serie=useMemo(()=>listarMeses({inicio:moverMes(comp,-11),fim:comp}).map(m=>mesGestao(fonte,m,{...semFiltros,pessoa:c.id})),[comp,c.id,fonte]);
   const ano=serie.filter(s=>s.comp.startsWith(comp.slice(0,4))&&s.pago!==null);
   return <div className="gc-ficha">
-    <div className="gc-ident">{c.fotoDataUrl?.startsWith("data:image/")&&<img alt="" src={c.fotoDataUrl}/>}<div>
+    <div className="gc-ident"><Foto pessoa={c} grande/><div>
       <strong>{linha.cargo} · {linha.contrato}</strong>
       <p>{linha.area} / {linha.setor} · Admissão {formatDate(c.dataAdmissao)}{!c.dataDesligamento?" · "+tempoDeCasa(c.dataAdmissao):" · Saída "+formatDate(c.dataDesligamento)}</p>
       <p>Gestor {gestor?nome(gestor):"não identificado"} · Salário contratual atual {brl(c.salario)}</p></div></div>
@@ -107,7 +115,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
   const [mais,expandir]=useState(false);
   const [de,inicio]=useState("");
   const [ref,referencia]=useState("");
-  const [foco,detalhe]=useState<{mes:string;grupo?:string;pessoa?:string;dim?:Dim;titulo?:string;quadro?:boolean}>();
+  const [foco,detalhe]=useState<{mes:string;grupo?:string;pessoa?:string;dim?:Dim;titulo?:string;quadro?:"todos"|"pagos"|"faltas"}>();
   const brl:Dinheiro=n=>olho?"••••":n==null?"—":formatBRL(n);
   const [busca,buscar]=useState("");
   const ano=Number(comp.slice(0,4));
@@ -122,12 +130,16 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
   const meses=serie.filter(s=>s.comp>=min);
   const mes=serie[serie.length-1];
   const outro=useMemo(()=>serie.find(s=>s.comp===anterior)??mesGestao(fonte,anterior,f),[serie,fonte,f,anterior]);
-  const visivel=mes.linhas.filter(l=>nome(l.pessoa).toLocaleLowerCase("pt-BR").includes(busca.toLocaleLowerCase("pt-BR").trim()));
-  const grupos=[...mes[dim]].sort((a,b)=>(b.pago??-Infinity)-(a.pago??-Infinity));
+  const termo=buscaSimples(busca);
+  const visivel=mes.linhas.filter(l=>buscaSimples(nome(l.pessoa)).includes(termo));
+  const grupos=mes[dim];
+  const unidade=dim==="areas"?(grupos.length===1?"área":"áreas"):(grupos.length===1?"setor":"setores");
+  const equipe=mes.linhas.filter(l=>l.quadro);
+  const motivos=motivosDaConsulta(rodada);
   const max=Math.max(...grupos.map(g=>Math.abs(g.pago??0)),1);
   const mesDetalhe=foco&&[...serie,outro].find(m=>m.comp===foco.mes);
   const grupoDetalhe=mesDetalhe&&foco?.quadro
-    ? grupo("Quadro",mesDetalhe.linhas.filter(l=>l.quadro))
+    ? grupo("Quadro",mesDetalhe.linhas.filter(l=>l.quadro && (foco.quadro==="pagos"?l.pagos:foco.quadro==="faltas"?l.faltas:true)))
     : mesDetalhe&&foco?.grupo?mesDetalhe[foco.dim??dim].find(g=>g.nome===foco.grupo):mesDetalhe;
   const pessoaDetalhe=foco?.pessoa?mesDetalhe?.linhas.find(l=>l.pessoa.id===foco.pessoa):undefined;
   function pessoa(id:string){detalhe({...foco,mes:foco?.mes??comp,pessoa:id})}
@@ -182,18 +194,35 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
            [BarChart3,"Custo estimado",semBase(mes)?"A confirmar":brl(mes.estimado),semBase(mes)?"Sem base CLT confirmada":mes.pendentesClt?"Com vínculos a confirmar":"Pago e provisões"],
            [Users,"Pessoas no quadro",String(mes.quadro),mes.faltas+" sem baixa identificada"],
            [Activity,"Média paga",brl(media(mes.pago,mes.pagos)),"Por pessoa com baixa"]] as const).map(([I,t,v,hint],i)=>
-          <button key={t} type="button" onClick={()=>detalhe({mes:comp,titulo:t,quadro:i===2})}><span><I size={16}/>{t}</span><b>{v}</b><small>{hint}</small></button>)}
+          <button key={t} type="button" onClick={()=>detalhe({mes:comp,titulo:t,quadro:i===2?"todos":undefined})}><span><I size={16}/>{t}</span><b>{v}</b><small>{hint}</small></button>)}
       </div>
       <div className="gc-cards">
         <section className="gc-card"><div className="gc-row gc-between"><h3>Pago à equipe</h3>{acao("Ver evolução",()=>setPag(4))}</div>
           <p className="gc-sub">{compLabel(meses[0].comp)} a {compLabel(comp)} · Barras listradas indicam mês parcial</p>
           <div className="gc-over"><Serie serie={meses} brl={brl} ocultar={olho} abrir={m=>detalhe({mes:m.comp})}/></div>
           <p className="gc-info">{comparacao} em relação a {compLabel(anterior)}</p>
+          {equipe.length>0&&<div className="gc-equipe">
+            <div className="gc-row gc-between"><h3>Equipe do mês</h3>
+              <div className="gc-row">
+                {acao(quadroPagos+" com baixa",()=>detalhe({mes:comp,quadro:"pagos",titulo:"Pessoas com baixa no quadro"}))}
+                {acao(mes.faltas+" sem baixa",()=>detalhe({mes:comp,quadro:"faltas",titulo:"Pessoas sem baixa identificada"}))}
+              </div>
+            </div>
+            <div className="gc-fotos">{equipe.map(l=>{
+              const rotulo=nome(l.pessoa)+(l.faltas?" · Sem baixa identificada":" · Com baixa");
+              return <button type="button" key={l.pessoa.id} title={rotulo} aria-label={rotulo}
+                onClick={()=>detalhe({mes:comp,quadro:"todos",titulo:"Pessoas no quadro",pessoa:l.pessoa.id})}>
+                <Foto pessoa={l.pessoa}/>
+              </button>;
+            })}</div>
+          </div>}
         </section>
         <section className="gc-card"><div className="gc-row gc-between"><h3>Distribuição do pago</h3>{agrupador}</div>
-          <p className="gc-sub">{grupoInfo} · Abra uma linha para ver as pessoas</p>
+          <p className="gc-sub">{grupos.length} {unidade} · {mes.quadro} no quadro{mes.fora>0?" · "+mes.fora+" fora do quadro":""} · Abra um grupo para ver as pessoas</p>
           <div className="gc-ranking">{grupos.map(g=><button key={g.nome} type="button" onClick={()=>abrirGrupo(g)}>
-            <span>{g.nome} <small>({g.quadro})</small></span><b>{brl(g.pago)}</b><em>{olho?"":pct(g.pago,mes.pago)}</em>
+            <span>{g.nome} <strong>({g.quadro})</strong>
+              <small>{g.quadro-g.faltas} com baixa · {g.faltas} sem baixa{g.fora>0?" · "+g.fora+" fora do quadro":""}</small>
+            </span><b>{brl(g.pago)}</b><em>{olho?"":pct(g.pago,mes.pago)}</em>
             {!olho&&g.pago!==null&&<span className="gc-track"><i style={{width:indice(g.pago,max)+"%"}}/></span>}
           </button>)}</div>
           {acao("Ver tabela completa",()=>setPag(1))}
@@ -253,6 +282,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
         <tr><th>Dados do RH</th><td>{leitura==="pronta"?"Leitura concluída":leitura==="erro"?"Falha de leitura":"Consultando"}</td><td>{leitura==="pronta"?"Dados disponíveis na sessão":"Aguarde a sincronização antes de comparar"}</td></tr>
         <tr><th>Rotina Mubisys</th><td>{falha||rodada?.estado==="falha"?"Falha na leitura":leituraDoDia(rodada,esperada)?"Atualizada":rodada?.estado==="concluida"?"Leitura anterior":"A confirmar"}</td><td>{status} · Brasília</td></tr>
         <tr><th>Conciliação</th><td>{rodada?.resumo.revisar??"—"} a revisar</td><td>{rodada?.resumo.vincular??"—"} para vincular · {rodada?.resumo.duplicados??"—"} duplicidades · {rodada?.resumo.divergencias??"—"} divergências. Contagem de ocorrências.</td></tr>
+        {motivos.length>0&&<tr><th>Pendências do Mubisys</th><td>Títulos para conferir</td><td>{motivos.join(" · ")}. Uma pessoa pode ter vários títulos.</td></tr>}
         <tr><th>Folha da equipe</th><td>{base.parcial?"Parcial":"Conferida"}</td><td>{base.quadro-base.faltas} de {base.quadro} no quadro com baixa · {base.fora} fora do quadro</td></tr>
         <tr><th>Contrato e reservas</th><td>{pendentes?"A confirmar":"Ver vínculos"}</td><td>{pendentes} com baixa sem vínculo confirmado. Só CLT identificado gera reserva estimada.</td></tr>
         <tr><th>Lotação</th><td>{vinculos?"Incompleta":"Setores informados"}</td><td>{vinculos} no quadro sem setor · {base.linhas.filter(l=>l.quadro&&l.area==="Sem área").length} sem área</td></tr>
@@ -274,7 +304,7 @@ export function GestaoCustos({reuniao,aoOcultar,fonte,comp,competencias,escolher
       {pessoaDetalhe?<>{foco?.pessoa&&<button type="button" className="gc-link" onClick={()=>detalhe({...foco,pessoa:undefined})}><ArrowLeft size={14}/> Voltar à lista</button>}
         <PessoaDetalhe linha={pessoaDetalhe} fonte={fonte} comp={mesDetalhe.comp} brl={brl} ocultar={olho} abrirFicha={competencias.includes(mesDetalhe.comp)?()=>{escolher(mesDetalhe.comp);abrirFicha(pessoaDetalhe.pessoa.id)}:undefined}/></>:
         <><div className="gc-row"><strong>Pago {brl(grupoDetalhe.pago)}</strong><span>{grupoDetalhe.quadro} no quadro</span><span>{grupoDetalhe.faltas} sem baixa</span><span>{grupoDetalhe.fora} fora do quadro</span></div>
-         <Composicao g={grupoDetalhe} brl={brl}/>
+         {foco?.quadro==="faltas"?<p className="gc-info">O RH ainda não identificou uma baixa individual nesta competência. Pode haver títulos em aberto ou aguardando vínculo no Mubisys.</p>:<Composicao g={grupoDetalhe} brl={brl}/>}
          {foco?.grupo&&<details><summary>Histórico do grupo, entradas e saídas</summary>
            <div className="gc-over"><table className="gc-table"><thead><tr><th>Competência</th><th>Quadro</th><th>Admissões</th><th>Saídas</th><th>Pago</th><th>Média paga</th></tr></thead>
              <tbody>{meses.map(s=>{const g=s[foco.dim??dim].find(x=>x.nome===foco.grupo);

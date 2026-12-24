@@ -47,10 +47,17 @@
 .gc-plot button:last-child i{background-color:var(--teal)}
 .gc-plot button:last-child .incompleta{background:repeating-linear-gradient(135deg,#087c78,#087c78 4px,#239b96 4px,#239b96 7px)}
 .gc-strip i.neg{background:#a0522a}
-.gc-ranking{margin:9px 0;max-height:204px;overflow-y:auto;scrollbar-width:thin}
-.gc-ranking button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto 50px;gap:6px;text-align:left;align-items:center;padding:7px 2px;font-size:12.5px}
+.gc-equipe{margin-top:12px;padding-top:10px;border-top:1px solid #e4eaf1}
+.gc-fotos{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.gc-fotos button{padding:1px;border-radius:50%}
+.gc-fotos button:hover{box-shadow:0 0 0 2px var(--teal)}
+.gc-foto{display:inline-flex;flex:none;vertical-align:middle}
+.gc-colaborador{display:flex;align-items:center;gap:9px;min-width:0}
+.gc-colaborador>div{min-width:0}
+.gc-ranking{margin:9px 0}
+.gc-ranking button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto 50px;gap:3px 6px;text-align:left;align-items:center;padding:6px 2px;font-size:12.5px}
 .gc-ranking button:hover{background:#f3f7fb}.gc-ranking span{overflow-wrap:anywhere}
-.gc-ranking small{display:inline}.gc-ranking em{text-align:right;color:var(--mut);font-style:normal;font-size:12px}
+.gc-ranking strong{color:var(--teal);font-weight:600}.gc-ranking small{font-size:11px}.gc-ranking em{text-align:right;color:var(--mut);font-style:normal;font-size:12px}
 .gc-track{grid-column:1/-1;height:5px;background:#edf2f7;border-radius:6px}.gc-track i{display:block;background:var(--teal);height:100%;border-radius:6px}
 .gc-alert{padding:10px 14px;border:1px solid #e9dfc6;background:#fffaed;color:#76480e;border-radius:11px;font-size:12px}
 .gc-alert .gc-link{margin-left:auto}.gc-alert small{color:inherit;margin-top:2px}
@@ -74,6 +81,6 @@
 .gc-field select,.gc input,.gc-outline{font-size:12px;padding:8px;min-height:40px}.gc-head label{width:100%;justify-content:space-between}
 .gc-head label select{min-width:0;flex:1}.gc-table tr>:first-child{max-width:140px;min-width:105px}
 .gc-table td,.gc-table th{padding:8px}.gc-ranking button{font-size:12px;grid-template-columns:minmax(0,1fr) auto 42px}
-.gc-plot{gap:0}.gc-card{padding:12px}.gc-alert .gc-link{margin:0}.gc-ident div{flex:1;min-width:135px}
+.gc-plot{gap:0}.gc-card{padding:12px}.gc-alert .gc-link{margin:0}.gc-ident>div{flex:1;min-width:135px}
 .silk-faixa.gc-head h1{font-size:20px}.gc-head .silk-acoes{width:100%}}
 @media(max-width:365px){.gc-kpis b{font-size:15px}.gc-kpis span svg,.gc-outline svg,.gc-nav svg{display:none}.gc-kpis button{padding:10px 7px}.gc-nav button{font-size:11px}}
