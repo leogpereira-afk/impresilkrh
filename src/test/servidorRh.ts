@@ -83,7 +83,7 @@ export function servidorRh({ perfil = "COLABORADOR", pessoa = "ana", rows = [], 
     // As chaves do Supabase existem; o id do master NÃO — para o padrão do
     // código ("leonardo-goncalves") valer no teste como vale em produção.
     Deno: { env: { get: (k: string) => (k === "RH_MASTER_COLAB_ID" ? undefined : "ficticio") }, serve: (fn: any) => { handler = fn; } },
-    json: (data: any, status = 200) => new Response(JSON.stringify(data), { status }), preflight: () => null,
+    json: (_req: unknown, data: any, status = 200) => new Response(JSON.stringify(data), { status }), preflight: () => null,
     Response, Request, Blob, console, Date, crypto,
     contaApontadaAoSocio, lerVinculosSocioConta, contratoNaPorta,
     ...reguaIdPessoa,

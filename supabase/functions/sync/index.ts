@@ -207,10 +207,10 @@ function escopoDe(colecao: string) {
 Deno.serve(async (req) => {
   const pre = preflight(req);
   if (pre) return pre;
-  if (req.method !== "POST") return json({ erro: "Use POST." }, 405);
+  if (req.method !== "POST") return json(req, { erro: "Use POST." }, 405);
 
   const sessao = await sessaoDoPedido(req);
-  if (!sessao) return json({ erro: "Não autorizado." }, 401);
+  if (!sessao) return json(req, { erro: "Não autorizado." }, 401);
 
   const ehAdmin = sessao.perfil === "ADMIN_RH";
   // O diretor master é o ÚNICO que vê as contas societárias (2.14 —
@@ -518,8 +518,8 @@ Deno.serve(async (req) => {
     reg?.usuarioColaboradorId === meuId;
 
   let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return json({ erro: "JSON inválido." }, 400); }
-  if (!body || Array.isArray(body) || typeof body !== "object") return json({ erro: "Requisição inválida." }, 400);
+  try { body = await req.json(); } catch { return json(req, { erro: "JSON inválido." }, 400); }
+  if (!body || Array.isArray(body) || typeof body !== "object") return json(req, { erro: "Requisição inválida." }, 400);
   const action = String(body.action ?? "");
   const versao = (r: any) => Number.isSafeInteger(r) && r >= 0 ? r : null;
   const validarColecao = (c: string) => Object.prototype.hasOwnProperty.call(ESCOPO, c);
@@ -566,19 +566,19 @@ Deno.serve(async (req) => {
         const { data, error } = await admin.rpc(action === "escuta" ? "rh_escuta_operar" : action === "entrevistas" ? "rh_entrevistas_operar" : "rh_nps_operar", {
           p_user: sessao.auth_id, p_op: String(body.op ?? ""), p_dados: body.dados ?? {},
         });
-        if (error) return json({ erro: error.code === "P0001" ? error.message : "Pesquisa indisponível. Peça ao RH para conferir a implantação e tente novamente." }, 400);
-        return json(data);
+        if (error) return json(req, { erro: error.code === "P0001" ? error.message : "Pesquisa indisponível. Peça ao RH para conferir a implantação e tente novamente." }, 400);
+        return json(req, data);
       }
 
       case "ping":
-        return json({ ok: true, ts: new Date().toISOString() });
+        return json(req, { ok: true, ts: new Date().toISOString() });
 
       // ---- versão dos dados (global + por coleção) ----
       case "rev": {
         const { data, error } = await admin.from("meta").select("valor").eq("chave", "rev").maybeSingle();
         if (error) throw new Error("Não foi possível consultar a revisão dos dados.");
         const v = (data?.valor as { rev?: number; porColecao?: Record<string, number> } | undefined) ?? {};
-        return json({ rev: v.rev ?? null, porColecao: v.porColecao ?? {} });
+        return json(req, { rev: v.rev ?? null, porColecao: v.porColecao ?? {} });
       }
 
       // ---- listar (paginado, keyset por chave "colecao::id"; filtro por coleção) ----
@@ -590,12 +590,12 @@ Deno.serve(async (req) => {
         // pelos clientes e apagaria o plano local. O 503 preserva dados e
         // revisão para retentar; quem não lê o plano segue a máscara normal.
         if (ehAdmin && mapaSocietarioIndisponivel && (!colecoes?.length || colecoes.includes("planoContas"))) {
-          return json({ erro: "Não foi possível conferir os vínculos societários. O plano de contas não foi carregado. Tente novamente." }, 503);
+          return json(req, { erro: "Não foi possível conferir os vínculos societários. O plano de contas não foi carregado. Tente novamente." }, 503);
         }
         let query = admin.from("registros").select("colecao, id, registro, rh_versao").order("colecao", { ascending: true }).order("id", { ascending: true }).limit(PAGINA);
         if (colecoes && colecoes.length) query = query.in("colecao", colecoes);
         if (after !== null) {
-          if (!/^[a-zA-Z0-9_]{1,80}::[a-zA-Z0-9_.:-]{1,200}$/.test(after)) return json({ erro: "Página inválida." }, 400);
+          if (!/^[a-zA-Z0-9_]{1,80}::[a-zA-Z0-9_.:-]{1,200}$/.test(after)) return json(req, { erro: "Página inválida." }, 400);
           const [c, ...resto] = after.split("::");
           const i = resto.join("::");
           // (colecao, id) > (after_colecao, after_id) — ordem lexicográfica composta.
@@ -612,14 +612,14 @@ Deno.serve(async (req) => {
         const nextAfter = temMais && ultima ? chave(ultima.colecao, ultima.id) : null;
         const nextOffset = temMais ? offset + PAGINA : null;
         // A página não faz uma contagem de toda a tabela a cada 150 registros.
-        return json({ registros: visiveis, nextAfter, nextOffset });
+        return json(req, { registros: visiveis, nextAfter, nextOffset });
       }
 
       // ---- upsert (1 registro, com detecção de conflito) ----
       case "upsert": {
         const colecao = String(body.colecao ?? "");
         const registro = body.registro as { id?: string; atualizadoEm?: string; _apagado?: boolean } | undefined;
-        if (!registro || typeof registro !== "object" || Array.isArray(registro) || !validarColecao(colecao) || !validarId(registro.id)) return json({ erro: "colecao e registro.id obrigatórios." }, 400);
+        if (!registro || typeof registro !== "object" || Array.isArray(registro) || !validarColecao(colecao) || !validarId(registro.id)) return json(req, { erro: "colecao e registro.id obrigatórios." }, 400);
         /* `alteracoes` e `acessos` sao o RASTRO: todo mundo escreve (e o registro
            do que a pessoa fez), e ninguem le alem do RH. Por isso nao passam
            pelo podeEscrever normal, que os negaria pelo nivel de leitura -- mas
@@ -628,10 +628,10 @@ Deno.serve(async (req) => {
         const escritaOk = (colecao === "alteracoes" || colecao === "acessos")
           ? podeEscreverAlteracao(registro)
           : podeEscrever(colecao, registro);
-        if (!escritaOk) return json({ erro: "Sem permissão para gravar este registro." }, 403);
+        if (!escritaOk) return json(req, { erro: "Sem permissão para gravar este registro." }, 403);
         const atual = await consulta(colecao, registro.id);
-        if (!ehAdmin && (registro._apagado || (atual && !(colecao === "alteracoes" || colecao === "acessos" ? podeEscreverAlteracao(atual.registro) : podeEscrever(colecao, atual.registro))))) return json({ erro: "Sem permissão para alterar este registro." }, 403);
-        if (!ehAdmin && (colecao === "alteracoes" || colecao === "acessos") && atual) return json({ erro: "O histórico existente não pode ser reescrito." }, 403);
+        if (!ehAdmin && (registro._apagado || (atual && !(colecao === "alteracoes" || colecao === "acessos" ? podeEscreverAlteracao(atual.registro) : podeEscrever(colecao, atual.registro))))) return json(req, { erro: "Sem permissão para alterar este registro." }, 403);
+        if (!ehAdmin && (colecao === "alteracoes" || colecao === "acessos") && atual) return json(req, { erro: "O histórico existente não pode ser reescrito." }, 403);
         /* CONTRATO DE INSTALADOR PRECISA DE CPF (F07 do PCP, 29/09/2026): o
            PCP lê esta coleção e a pessoa lá é o ID que sai do CPF. A mesma
            régua da tela (Freelancers.tsx), comparando com o contrato gravado
@@ -674,14 +674,14 @@ Deno.serve(async (req) => {
         // O contrato ajustado pela régua da F07 volta inteiro: o aparelho troca a
         // cópia dele pelo que ficou no banco (sem o CPF recusado), sem esperar o pull.
         if (devolverRegistro && resultado && !resultado.conflito) resultado.registro = gravar;
-        return json(resultado);
+        return json(req, resultado);
       }
 
       // Importação atômica: conserva cópia, confere a revisão e só então aplica.
       case "aplicarRetrato": {
-        if (!ehAdmin) return json({ erro: "Importação restrita ao RH." }, 403);
+        if (!ehAdmin) return json(req, { erro: "Importação restrita ao RH." }, 403);
         const dados = body.dados;
-        if (!dados || typeof dados !== "object" || Array.isArray(dados) || Object.keys(dados).some(c => !validarColecao(c))) return json({ erro: "Coleções inválidas." }, 400);
+        if (!dados || typeof dados !== "object" || Array.isArray(dados) || Object.keys(dados).some(c => !validarColecao(c))) return json(req, { erro: "Coleções inválidas." }, 400);
         /* QUEM NÃO LÊ TAMBÉM NÃO APAGA (14/09/2026).
            `rh_aplicar_retrato` SUBSTITUI a linha `config_global` pela que o
            cliente manda — e o cliente manda a config LOCAL dele, que desde a
@@ -709,7 +709,7 @@ Deno.serve(async (req) => {
         let avisoRetrato: string | null = null;
         if ("performanceCiclos" in dadosDoRetrato) {
           const ciclos = dadosDoRetrato.performanceCiclos;
-          if (!Array.isArray(ciclos)) return json({ erro: "Coleções inválidas." }, 400);
+          if (!Array.isArray(ciclos)) return json(req, { erro: "Coleções inválidas." }, 400);
           const vivos = new Map<string, unknown[]>();
           for (let inicio = 0; ; inicio += 500) {
             const { data, error } = await admin.from("registros").select("id, registro, apagado").eq("colecao", "performanceCiclos").eq("apagado", false).order("id").range(inicio, inicio + 499);
@@ -742,7 +742,7 @@ Deno.serve(async (req) => {
         for (const col of ["colaboradores", "freelancers"]) {
           if (!(col in dadosDoRetrato)) continue;
           const itens = dadosDoRetrato[col];
-          if (!Array.isArray(itens)) return json({ erro: "Coleções inválidas." }, 400);
+          if (!Array.isArray(itens)) return json(req, { erro: "Coleções inválidas." }, 400);
           const guardados = new Map<string, Record<string, unknown>>();
           const lapides = new Map<string, { registro: Record<string, unknown>; versao: number | null }>();
           const arquivosNoBanco = new Set<string>();
@@ -841,7 +841,7 @@ Deno.serve(async (req) => {
         }
         const aplicado = await rpc("rh_aplicar_retrato", { p_dados: dadosDoRetrato, p_rev: versao(body.rev), p_substituir: body.substituir === true, p_config: configDoRetrato });
         if (avisoRetrato && aplicado && !aplicado.conflito) aplicado.aviso = avisoRetrato;
-        return json(aplicado);
+        return json(req, aplicado);
       }
       /* O ID DA PESSOA, PELO ADMIN (D-004; escrita em produção só pela tela,
          D-005). Chamado na hora, pela tela, FORA da fila do aparelho: aqui o
@@ -862,7 +862,7 @@ Deno.serve(async (req) => {
          Toda decisão confere também os IDs anteriores de todo mundo, vivos e
          lápides (auditoria de 12/10/2026, P1). */
       case "idPessoa": {
-        if (!ehAdmin) return json({ erro: "O ID da pessoa é gravado só pelo admin do RH." }, 403);
+        if (!ehAdmin) return json(req, { erro: "O ID da pessoa é gravado só pelo admin do RH." }, 403);
         const op = String(body.op ?? "");
         const cadastros = await cadastrosVivos();
         const regua = await cadastrosDaRegua(cadastros);
@@ -928,18 +928,18 @@ Deno.serve(async (req) => {
         const pedidoDoCadastro = () => {
           const colecao = String(body.colecao ?? ""), id = String(body.id ?? "");
           const valor = String(body.idPessoa ?? "").trim(), motivo = String(body.motivo ?? "").trim();
-          if (!temIdGravavel(colecao) || !validarId(id)) return { erro: json({ erro: "Cadastro inválido." }, 400) };
-          if (!idValido(valor)) return { erro: json({ erro: "O ID da pessoa tem exatamente 6 dígitos." }, 400) };
-          if (motivo.length < 10 || motivo.length > 500) return { erro: json({ erro: `Escreva o motivo ${op === "trocar" ? "da troca" : op === "devolverId" ? "da devolução" : "do registro"} (de 10 a 500 letras): ele fica no histórico.` }, 400) };
+          if (!temIdGravavel(colecao) || !validarId(id)) return { erro: json(req, { erro: "Cadastro inválido." }, 400) };
+          if (!idValido(valor)) return { erro: json(req, { erro: "O ID da pessoa tem exatamente 6 dígitos." }, 400) };
+          if (motivo.length < 10 || motivo.length > 500) return { erro: json(req, { erro: `Escreva o motivo ${op === "trocar" ? "da troca" : op === "devolverId" ? "da devolução" : "do registro"} (de 10 a 500 letras): ele fica no histórico.` }, 400) };
           const c = cadastros.find((x) => x.colecao === colecao && x.id === id);
-          if (!c) return { erro: json({ erro: "Cadastro não encontrado (ou apagado). Atualize a tela." }, 404) };
+          if (!c) return { erro: json(req, { erro: "Cadastro não encontrado (ou apagado). Atualize a tela." }, 404) };
           return { colecao, id, valor, motivo, c };
         };
         const quemTemOId = (outro: CadastroComId & { anterior?: boolean }, id: string) =>
           `O ID ${id} ${outro.anterior || outro.apagado ? "já foi" : "já é"} de outra pessoa (${nomeDe(outro)}${outro.apagado ? ", cadastro apagado" : ""}${outro.anterior ? ", ID anterior dela" : ""}). Confira os dois cadastros antes.`;
 
         if (op === "previa") {
-          return json({ itens: planejar(), total: cadastros.length, comId: cadastros.filter((c) => idGravado(c.registro)).length });
+          return json(req, { itens: planejar(), total: cadastros.length, comId: cadastros.filter((c) => idGravado(c.registro)).length });
         }
 
         if (op === "preencher") {
@@ -949,7 +949,7 @@ Deno.serve(async (req) => {
              marca idPessoaBloqueado aqui, com a mesma confirmação: sem ela, o PCP
              calcularia pelo CPF o ID de outra pessoa (revisão do 80e7d8f). */
           const marcaveis = planoTodo.filter((p) => p.bloqueio && !p.idPessoa);
-          if (!pedidos || (!pedidos.length && !marcaveis.length) || pedidos.length > 2000) return json({ erro: "Confira a lista antes de gravar." }, 400);
+          if (!pedidos || (!pedidos.length && !marcaveis.length) || pedidos.length > 2000) return json(req, { erro: "Confira a lista antes de gravar." }, 400);
           const plano = new Map(planoTodo.filter((p) => p.idPessoa).map((p) => [`${p.colecao}::${p.id}`, p]));
           let gravados = 0;
           const pulados: { colecao: string; id: string; nome: string; motivo: string }[] = [];
@@ -983,7 +983,7 @@ Deno.serve(async (req) => {
             acao: "LOTE", recurso: "ID da pessoa", qtd: gravados + marcados,
             detalhe: `Gravou o ID da pessoa em ${gravados} cadastro${gravados === 1 ? "" : "s"} antigo${gravados === 1 ? "" : "s"} (fichas e contratos de freelancer), pelo botão do admin.${marcados ? ` Marcou ${marcados} sem ID (o ID do CPF é ou foi de outra pessoa).` : ""}`,
           });
-          return json({ ok: true, gravados, marcados, pulados, ...(historico ? {} : { aviso: AVISO_SEM_HISTORICO }) });
+          return json(req, { ok: true, gravados, marcados, pulados, ...(historico ? {} : { aviso: AVISO_SEM_HISTORICO }) });
         }
 
         if (op === "trocar") {
@@ -991,9 +991,9 @@ Deno.serve(async (req) => {
           if ("erro" in p) return p.erro;
           const { colecao, id, valor: novo, motivo, c } = p;
           const antes = idGravado(c.registro);
-          if (antes === novo) return json({ erro: `O ID gravado já é ${novo}.` }, 409);
+          if (antes === novo) return json(req, { erro: `O ID gravado já é ${novo}.` }, 409);
           const outro = outraPessoaComId(novo, cpf11(c.registro.cpf), c, regua);
-          if (outro) return json({ erro: quemTemOId(outro, novo) }, 409);
+          if (outro) return json(req, { erro: quemTemOId(outro, novo) }, 409);
           // O ID que sai fica com a pessoa: vai para os IDs anteriores (com a
           // data; o motivo fica só no histórico) e não é dado a mais ninguém.
           const agora = agoraIso();
@@ -1008,7 +1008,7 @@ Deno.serve(async (req) => {
             p_colecao: colecao, p_id: id, p_versao: c.versao, p_mutacao: null, p_apagar: false,
             p_registro: comAnteriores({ ...c.registro, idPessoa: novo, idPessoaEm: agora, idPessoaPor: meuId, idPessoaMotivo: motivo }, anteriores),
           });
-          if (!r?.ok) return json({ erro: "O cadastro mudou em outro aparelho. Atualize a tela e tente de novo." }, 409);
+          if (!r?.ok) return json(req, { erro: "O cadastro mudou em outro aparelho. Atualize a tela e tente de novo." }, 409);
           const falhasIrmaos = queValia ? await espalharAnteriores(c, anteriores) : [];
           const historico = await registrarNoHistorico({
             acao: "ALTEROU", recurso: `${colecao === "freelancers" ? "Contrato de freelancer" : "Colaborador"}: ${nomeDe(c)}`,
@@ -1030,7 +1030,7 @@ Deno.serve(async (req) => {
             avisoEspalhar(falhasIrmaos),
             historico ? "" : AVISO_SEM_HISTORICO,
           ].filter(Boolean);
-          return json({ ok: true, idPessoa: novo, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
+          return json(req, { ok: true, idPessoa: novo, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
         }
 
         // O ID que a linha de arquivo segura: o gravado; sem ele, o do CPF (quem saiu antes do ID gravado).
@@ -1042,8 +1042,8 @@ Deno.serve(async (req) => {
            antes de devolver: nome, CPF mascarado e o ID (só o admin chama). */
         if (op === "arquivosDaLinha") {
           const colecao = String(body.colecao ?? ""), id = String(body.id ?? "");
-          if (!temIdGravavel(colecao) || !validarId(id)) return json({ erro: "Cadastro inválido." }, 400);
-          return json({ itens: arquivosDaLinha(colecao, id).map((o) => ({
+          if (!temIdGravavel(colecao) || !validarId(id)) return json(req, { erro: "Cadastro inválido." }, 400);
+          return json(req, { itens: arquivosDaLinha(colecao, id).map((o) => ({
             id: o.id, nome: nomeDe(o), cpf: cpfMascarado(o.registro.cpf), idPessoa: idDoArquivo(o),
             devolvido: !!o.registro.devolvidoA, saiuEm: String(o.registro.atualizadoEm ?? ""),
           })) });
@@ -1052,27 +1052,27 @@ Deno.serve(async (req) => {
         if (op === "devolverId") {
           const p = pedidoDoCadastro();
           if ("erro" in p) return p.erro;
-          if (body.mesmaPessoa !== true) return json({ erro: "Confirme que é a mesma pessoa do cadastro apagado desta linha." }, 400);
+          if (body.mesmaPessoa !== true) return json(req, { erro: "Confirme que é a mesma pessoa do cadastro apagado desta linha." }, 400);
           const { colecao, id, valor, motivo, c } = p;
           // Só a linha de arquivo desta linha (a lápide que a pessoa ocupou ao voltar), com este ID.
           const daLinha = arquivosDaLinha(colecao, id).filter((o) => idDoArquivo(o) === valor);
           const pendentes = daLinha.filter((o) => !o.registro.devolvidoA);
-          if (!daLinha.length) return json({ erro: `O ID ${valor} não está no cadastro apagado desta linha. Só o ID de quem saiu desta mesma linha pode ser devolvido.` }, 409);
+          if (!daLinha.length) return json(req, { erro: `O ID ${valor} não está no cadastro apagado desta linha. Só o ID de quem saiu desta mesma linha pode ser devolvido.` }, 409);
           const antes = idGravado(c.registro);
           const jaDevolvido = antes === valor;
-          if (jaDevolvido && !pendentes.length) return json({ erro: `O ID gravado já é ${valor}.` }, 409);
+          if (jaDevolvido && !pendentes.length) return json(req, { erro: `O ID gravado já é ${valor}.` }, 409);
           /* Só para o cadastro que está SEM ID e marcado (a mesma pessoa que voltou
              e a régua não reconheceu): quem já tem o próprio ID não recebe o de
              quem saiu (revisão do 80e7d8f). A única exceção é repetir a devolução
              que gravou o ID e não marcou a linha de arquivo. */
           if (!jaDevolvido && (antes || !idBloqueado(c.registro))) {
-            return json({ erro: antes
+            return json(req, { erro: antes
               ? `Este cadastro já tem o ID ${antes}: a devolução é só para quem voltou e ficou sem ID. Para trocar, use "trocar ID".`
               : "A devolução é só para o cadastro que ficou sem ID porque o ID do CPF era de outra pessoa. Grave o ID pelo botão das fichas antigas." }, 409);
           }
           // Quem mais tem (ou teve) o ID, fora as linhas de arquivo desta linha: recusa.
           const outro = outraPessoaComId(valor, cpf11(c.registro.cpf), c, regua.filter((o) => !daLinha.includes(o)));
-          if (outro) return json({ erro: quemTemOId(outro, valor) }, 409);
+          if (outro) return json(req, { erro: quemTemOId(outro, valor) }, 409);
           const agora = agoraIso();
           if (!jaDevolvido) {
             const anteriores = juntarAnteriores(
@@ -1083,7 +1083,7 @@ Deno.serve(async (req) => {
               p_colecao: colecao, p_id: id, p_versao: c.versao, p_mutacao: null, p_apagar: false,
               p_registro: comAnteriores({ ...c.registro, idPessoa: valor, idPessoaEm: agora, idPessoaPor: meuId, idPessoaMotivo: motivo }, anteriores),
             });
-            if (!r?.ok) return json({ erro: "O cadastro mudou em outro aparelho. Atualize a tela e tente de novo." }, 409);
+            if (!r?.ok) return json(req, { erro: "O cadastro mudou em outro aparelho. Atualize a tela e tente de novo." }, 409);
           }
           // Depois do cadastro (nunca antes: o ID ficaria livre): a linha de arquivo
           // sai da régua, porque o ID e a lista dela moram agora no cadastro vivo.
@@ -1106,7 +1106,7 @@ Deno.serve(async (req) => {
             falhasArquivo.length ? "O ID foi devolvido, mas o cadastro apagado desta linha não foi marcado: faça a devolução de novo depois de atualizar a tela." : "",
             historico ? "" : AVISO_SEM_HISTORICO,
           ].filter(Boolean);
-          return json({ ok: true, idPessoa: valor, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
+          return json(req, { ok: true, idPessoa: valor, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
         }
 
         if (op === "registrarAnterior") {
@@ -1114,17 +1114,17 @@ Deno.serve(async (req) => {
           if ("erro" in p) return p.erro;
           const { colecao, id, valor: anterior, motivo, c } = p;
           const hoje = idGravado(c.registro);
-          if (!hoje) return json({ erro: "Grave primeiro o ID de hoje deste cadastro; depois registre o anterior." }, 409);
-          if (anterior === hoje) return json({ erro: `${anterior} é o ID de hoje deste cadastro, não um anterior.` }, 409);
-          if (idsAnteriores(c.registro).includes(anterior)) return json({ erro: `O ID ${anterior} já está entre os IDs anteriores deste cadastro.` }, 409);
+          if (!hoje) return json(req, { erro: "Grave primeiro o ID de hoje deste cadastro; depois registre o anterior." }, 409);
+          if (anterior === hoje) return json(req, { erro: `${anterior} é o ID de hoje deste cadastro, não um anterior.` }, 409);
+          if (idsAnteriores(c.registro).includes(anterior)) return json(req, { erro: `O ID ${anterior} já está entre os IDs anteriores deste cadastro.` }, 409);
           const outro = outraPessoaComId(anterior, cpf11(c.registro.cpf), c, regua);
-          if (outro) return json({ erro: quemTemOId(outro, anterior) }, 409);
+          if (outro) return json(req, { erro: quemTemOId(outro, anterior) }, 409);
           const anteriores = juntarAnteriores(anterioresDe(c.registro), [{ idPessoa: anterior, em: agoraIso(), por: meuId, como: "registro" }]);
           const r = await rpc("rh_gravar_seguro", {
             p_colecao: colecao, p_id: id, p_versao: c.versao, p_mutacao: null, p_apagar: false,
             p_registro: comAnteriores({ ...c.registro }, anteriores),
           });
-          if (!r?.ok) return json({ erro: "O cadastro mudou em outro aparelho. Atualize a tela e tente de novo." }, 409);
+          if (!r?.ok) return json(req, { erro: "O cadastro mudou em outro aparelho. Atualize a tela e tente de novo." }, 409);
           const falhasIrmaos = await espalharAnteriores(c, anteriores);
           const historico = await registrarNoHistorico({
             acao: "ALTEROU", recurso: `${colecao === "freelancers" ? "Contrato de freelancer" : "Colaborador"}: ${nomeDe(c)}`,
@@ -1134,40 +1134,40 @@ Deno.serve(async (req) => {
             detalhe: `ID anterior da pessoa registrado pelo admin. Motivo: ${motivo}`,
           });
           const avisos = [avisoEspalhar(falhasIrmaos), historico ? "" : AVISO_SEM_HISTORICO].filter(Boolean);
-          return json({ ok: true, idPessoaAnteriores: anteriores.map((a) => a.idPessoa), ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
+          return json(req, { ok: true, idPessoaAnteriores: anteriores.map((a) => a.idPessoa), ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
         }
 
-        return json({ erro: "Operação desconhecida." }, 400);
+        return json(req, { erro: "Operação desconhecida." }, 400);
       }
 
       case "bulkUpsert":
-        return json({ erro: "Atualize esta página para usar a importação protegida por cópia de segurança." }, 409);
+        return json(req, { erro: "Atualize esta página para usar a importação protegida por cópia de segurança." }, 409);
 
       // ---- delete (lápide, igual ao Blobs: nunca remove a linha) ----
       case "delete": {
         const colecao = String(body.colecao ?? "");
         const id = String(body.id ?? "");
-        if (!validarColecao(colecao) || !validarId(id)) return json({ erro: "colecao e id obrigatórios." }, 400);
+        if (!validarColecao(colecao) || !validarId(id)) return json(req, { erro: "colecao e id obrigatórios." }, 400);
         const atual = await consulta(colecao, id);
-        if (!ehAdmin && (!atual || ["alteracoes", "acessos"].includes(colecao) || !podeEscrever(colecao, atual.registro))) return json({ erro: "Sem permissão para remover este registro." }, 403);
-        if (!atual) return json({ ok: true });
+        if (!ehAdmin && (!atual || ["alteracoes", "acessos"].includes(colecao) || !podeEscrever(colecao, atual.registro))) return json(req, { erro: "Sem permissão para remover este registro." }, 403);
+        if (!atual) return json(req, { ok: true });
         const resultado = await rpc("rh_gravar_seguro", { p_colecao: colecao, p_id: id, p_registro: null, p_versao: versao(body.baseVersao), p_mutacao: mutacao(), p_apagar: true });
         if (resultado?.conflito && resultado.servidor) resultado.servidor = mascarar(resultado.servidor);
-        return json(resultado);
+        return json(req, resultado);
       }
 
       // ---- limpar coleção inteira ----
       case "limparColecao": {
-        if (!ehAdmin) return json({ erro: "Limpar coleção é restrito ao RH." }, 403);
+        if (!ehAdmin) return json(req, { erro: "Limpar coleção é restrito ao RH." }, 403);
         const colecao = String(body.colecao ?? "");
-        if (!validarColecao(colecao)) return json({ erro: "Coleção inválida." }, 400);
+        if (!validarColecao(colecao)) return json(req, { erro: "Coleção inválida." }, 400);
         const resultado = await rpc("rh_aplicar_retrato", { p_dados: { [colecao]: [] }, p_rev: versao(body.rev), p_substituir: true, p_config: null });
-        return json(resultado);
+        return json(req, resultado);
       }
 
       // ---- resumo: contagem de registros ATIVOS por coleção (prévia do "oficial") ----
       case "resumo": {
-        if (!ehAdmin) return json({ erro: "Resumo restrito ao RH." }, 403);
+        if (!ehAdmin) return json(req, { erro: "Resumo restrito ao RH." }, 403);
         const contagem: Record<string, number> = {};
         const ids: Record<string, string[]> = {};
         for (let inicio = 0; ; inicio += 500) {
@@ -1176,12 +1176,12 @@ Deno.serve(async (req) => {
           for (const r of data ?? []) { contagem[r.colecao] = (contagem[r.colecao] ?? 0) + 1; (ids[r.colecao] ??= []).push(r.id); }
           if (!data || data.length < 500) break;
         }
-        return json({ contagem, ids });
+        return json(req, { contagem, ids });
       }
 
       // Registros arquivados compõem a recuperação, não são lixo de cache.
       case "limparLapides":
-        return json({ erro: "Os registros arquivados são preservados para recuperação. A limpeza automática foi desativada." }, 409);
+        return json(req, { erro: "Os registros arquivados são preservados para recuperação. A limpeza automática foi desativada." }, 409);
 
       // ---- config global ----
       case "getCfg": {
@@ -1195,15 +1195,15 @@ Deno.serve(async (req) => {
            Contagem pode, dinheiro não: a chave sai da resposta para quem não é
            o master. Não é "esconder da tela" — a tela de Societárias já é só do
            master; é fechar a porta de dados, que é por onde se pega tudo. */
-        return json({ config: data ? { config: podarConfig(data.config) } : null });
+        return json(req, { config: data ? { config: podarConfig(data.config) } : null });
       }
       case "setCfg": {
-        if (!ehAdmin) return json({ erro: "Configuração global é restrita ao RH." }, 403);
+        if (!ehAdmin) return json(req, { erro: "Configuração global é restrita ao RH." }, 403);
         // MESCLA por chave, nunca substitui a linha: cliente novo manda só o que
         // mudou (`patch`); cliente antigo ainda manda `config` inteira, e mesmo
         // ela entra mesclada — nunca apaga uma chave que só outro aparelho tem.
         const patch = (body.patch ?? body.config ?? null) as Record<string, unknown> | null;
-        if (!patch || typeof patch !== "object" || Array.isArray(patch)) return json({ erro: "Patch de configuração inválido." }, 400);
+        if (!patch || typeof patch !== "object" || Array.isArray(patch)) return json(req, { erro: "Patch de configuração inválido." }, 400);
         /* QUEM NÃO PODE LER TAMBÉM NÃO PODE GRAVAR. Como a leitura passou a
            omitir `lancamentosSocio`, um cliente antigo que devolvesse a config
            inteira APAGARIA os lançamentos do sócio sem querer — e um ADMIN_RH
@@ -1211,51 +1211,51 @@ Deno.serve(async (req) => {
            de descartada em silêncio: gravar "ok" sobre um pedido que não foi
            cumprido é como a tela passou a mentir das outras vezes. */
         if (!ehMaster && "lancamentosSocio" in patch) {
-          return json({ erro: "Os lançamentos societários são do gestor master." }, 403);
+          return json(req, { erro: "Os lançamentos societários são do gestor master." }, 403);
         }
         const merged = await admin.rpc("rh_mesclar_config", { p_patch: patch });
         // `rh_mesclar_config` devolve a linha INTEIRA depois da mesclagem — por
         // isso a poda vale aqui também, nos dois caminhos.
-        if (!merged.error) return json({ ok: true, config: podarConfig(merged.data) });
+        if (!merged.error) return json(req, { ok: true, config: podarConfig(merged.data) });
         // Sem a função no banco (migração ainda não aplicada): lê, mescla e grava.
         const { data: atual } = await admin.from("config_global").select("config").eq("id", true).maybeSingle();
         const config = { ...((atual?.config as Record<string, unknown> | null) ?? {}), ...patch };
         const { error } = await admin.from("config_global").upsert({ id: true, config, atualizado_em: new Date().toISOString() });
         if (error) throw new Error(error.message);
-        return json({ ok: true, config: podarConfig(config) });
+        return json(req, { ok: true, config: podarConfig(config) });
       }
 
       // ---- fotos / anexos (bucket "arquivos", conteúdo = data URL cru, igual ao Blobs) ----
       case "putPhoto":
       case "putPhotoSeAusente": {
         const id = String(body.id ?? "");
-        if (!id || !body.dataUrl) return json({ erro: "id e dataUrl obrigatórios." }, 400);
-        if (!await autorizarArquivo(id, true)) return json({ erro: "Sem permissão para enviar este arquivo." }, 403);
+        if (!id || !body.dataUrl) return json(req, { erro: "id e dataUrl obrigatórios." }, 400);
+        if (!await autorizarArquivo(id, true)) return json(req, { erro: "Sem permissão para enviar este arquivo." }, 403);
         const arquivo = String(body.dataUrl);
-        if (arquivo.length > 15_000_000 || !/^data:(?:application\/(?:pdf|msword|vnd[.][a-zA-Z0-9.+-]+)|image\/(?:jpeg|png|webp));base64,[a-zA-Z0-9+/=\r\n]+$/.test(arquivo)) return json({ erro: "Use PDF, documento do Office ou imagem JPG, PNG ou WebP de até 10 MB." }, 400);
+        if (arquivo.length > 15_000_000 || !/^data:(?:application\/(?:pdf|msword|vnd[.][a-zA-Z0-9.+-]+)|image\/(?:jpeg|png|webp));base64,[a-zA-Z0-9+/=\r\n]+$/.test(arquivo)) return json(req, { erro: "Use PDF, documento do Office ou imagem JPG, PNG ou WebP de até 10 MB." }, 400);
         const base64 = arquivo.slice(arquivo.indexOf(",") + 1).replace(/\s/g, "");
         const bytes = Math.floor(base64.length * 3 / 4) - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
-        if (bytes > 10 * 1024 * 1024 || base64.length % 4 !== 0 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(base64)) return json({ erro: "Arquivo inválido ou maior que 10 MB." }, 400);
+        if (bytes > 10 * 1024 * 1024 || base64.length % 4 !== 0 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(base64)) return json(req, { erro: "Arquivo inválido ou maior que 10 MB." }, 400);
         const somenteSeAusente = action === "putPhotoSeAusente";
         const { error } = await admin.storage.from("arquivos").upload(id, new Blob([String(body.dataUrl)], { type: "text/plain" }), { upsert: !somenteSeAusente });
         if (error) {
-          if (somenteSeAusente && (error.status === 409 || error.statusCode === "409" || error.statusCode === "Duplicate")) return json({ ok: true, criado: false });
+          if (somenteSeAusente && (error.status === 409 || error.statusCode === "409" || error.statusCode === "Duplicate")) return json(req, { ok: true, criado: false });
           throw new Error(error.message);
         }
-        return json(somenteSeAusente ? { ok: true, criado: true } : { ok: true });
+        return json(req, somenteSeAusente ? { ok: true, criado: true } : { ok: true });
       }
       case "getPhoto": {
         const id = String(body.id ?? "");
-        if (!await autorizarArquivo(id, false)) return json({ erro: "Sem permissão para consultar este arquivo." }, 403);
+        if (!await autorizarArquivo(id, false)) return json(req, { erro: "Sem permissão para consultar este arquivo." }, 403);
         const { data, error } = await admin.storage.from("arquivos").download(id);
-        if (error || !data) return json({ erro: "Não foi possível carregar o arquivo. Tente novamente." }, 502);
-        return json({ dataUrl: await data.text() });
+        if (error || !data) return json(req, { erro: "Não foi possível carregar o arquivo. Tente novamente." }, 502);
+        return json(req, { dataUrl: await data.text() });
       }
 
       default:
-        return json({ erro: `Ação desconhecida: ${action}` }, 400);
+        return json(req, { erro: `Ação desconhecida: ${action}` }, 400);
     }
   } catch (e) {
-    return json({ erro: e instanceof Error ? e.message : "Falha interna." }, 500);
+    return json(req, { erro: e instanceof Error ? e.message : "Falha interna." }, 500);
   }
 });
