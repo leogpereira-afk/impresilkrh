@@ -31,14 +31,14 @@ async function lerPessoas(vinculos:unknown):Promise<ContextoPessoas>{
 }
 Deno.serve(async(req:Request)=>{
   const pre=preflight(req);if(pre)return pre;
-  if(req.method!=='POST')return json({erro:'Use POST.'},405);
+  if(req.method!=='POST')return json(req, {erro:'Use POST.'},405);
   try{
-    const token=req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];if(!token)return json({erro:'Entre no RH.'},401);
-    const {data:auth,error:ea}=await admin.auth.getUser(token);if(ea||!auth.user)return json({erro:'Entre novamente no RH.'},401);
+    const token=req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];if(!token)return json(req, {erro:'Entre no RH.'},401);
+    const {data:auth,error:ea}=await admin.auth.getUser(token);if(ea||!auth.user)return json(req, {erro:'Entre novamente no RH.'},401);
     const {data:perfil,error:ep}=await admin.from('perfis').select('colaborador_id,perfil,ativo').eq('user_id',auth.user.id).maybeSingle();
-    if(ep||!perfil?.colaborador_id||perfil.ativo===false)return json({erro:'Acesso indisponível.'},401);
-    if(perfil.perfil!=='ADMIN_RH')return json({erro:'Programação restrita à administração do RH.'},403);
-    let body;try{const raw=await req.text();if(raw.length>24000)return json({erro:'Pedido muito extenso.'},413);body=JSON.parse(raw);}catch{return json({erro:'Pedido inválido.'},400);}
+    if(ep||!perfil?.colaborador_id||perfil.ativo===false)return json(req, {erro:'Acesso indisponível.'},401);
+    if(perfil.perfil!=='ADMIN_RH')return json(req, {erro:'Programação restrita à administração do RH.'},403);
+    let body;try{const raw=await req.text();if(raw.length>24000)return json(req, {erro:'Pedido muito extenso.'},413);body=JSON.parse(raw);}catch{return json(req, {erro:'Pedido inválido.'},400);}
     /* A PORTA DE GRAVAR FECHOU (F02, 29/09/2026). A tela de Programação saiu
        do calendário do RH em 13/09 (decisão do dono) e a equipe, o veículo e o
        horário da O.S. passaram a ser lançados só no PCP, dentro da O.S., com
@@ -48,15 +48,15 @@ Deno.serve(async(req:Request)=>{
        PCP: nenhuma consulta, nenhum UPDATE em pcp_registros. A leitura
        ('listar') continua. As regras de conflito de horário e de 'retorno depois
        da saída' ficam em _shared/programacao.ts como referência para o PCP. */
-    if(body?.action==='salvar')return json({erro:'A programação agora é feita no PCP, dentro da O.S. O RH só consulta. Abra o PCP para mudar equipe, veículo ou horário.'},410);
-    if(body?.action!=='listar')return json({erro:'Ação inválida.'},400);
+    if(body?.action==='salvar')return json(req, {erro:'A programação agora é feita no PCP, dentro da O.S. O RH só consulta. Abra o PCP para mudar equipe, veículo ou horário.'},410);
+    if(body?.action!=='listar')return json(req, {erro:'Ação inválida.'},400);
     const {data:cfg,error:ec}=await admin.from('pcp_config_global').select('config').maybeSingle();if(ec)throw new Error('Não foi possível consultar os cadastros do PCP.');
     const instaladores=Array.isArray(cfg?.config?.instaladores)?cfg.config.instaladores.filter((x:unknown)=>typeof x==='string'):[];
     const vinculosPCP=Array.isArray(cfg?.config?.vinculosRH)?cfg.config.vinculosRH:[];
     const veiculos=Array.isArray(cfg?.config?.veiculos)?cfg.config.veiculos.filter((x:unknown)=>typeof x==='string'):[];
-    if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(body.mes??''))return json({erro:'Mês inválido.'},400);
+    if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(body.mes??''))return json(req, {erro:'Mês inválido.'},400);
     const ctx=await lerPessoas(vinculosPCP);
     const ordens=(await lerOrdens()).map(l=>projetarProgramacao({...l.registro,id:l.id},l.atualizado_em,ctx)).filter(o=>!o.finalizadaEm||diasDaOrdem(o).some(d=>d.startsWith(body.mes)));
-    return json({ordens,instaladores,veiculos,consultadoEm:new Date().toISOString()});
-  }catch{return json({erro:'Não foi possível concluir a operação. Atualize o PCP e tente novamente.'},500);}
+    return json(req, {ordens,instaladores,veiculos,consultadoEm:new Date().toISOString()});
+  }catch{return json(req, {erro:'Não foi possível concluir a operação. Atualize o PCP e tente novamente.'},500);}
 });

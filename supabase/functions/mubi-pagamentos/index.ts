@@ -315,16 +315,16 @@ Deno.serve(async (req) => {
   if (pf) return pf;
 
   if (!MUBI_KEY || !MUBI_TOKEN) {
-    return json({ erro: "Integração com o Mubisys não configurada (faltam as credenciais no servidor)." }, 503);
+    return json(req, { erro: "Integração com o Mubisys não configurada (faltam as credenciais no servidor)." }, 503);
   }
   const quem = await ehGestao(req);
-  if (!quem.ok) return json({ erro: "Não autorizado." }, 401);
+  if (!quem.ok) return json(req, { erro: "Não autorizado." }, 401);
 
   try {
     const corpo = req.method === "POST" ? await req.json().catch(() => ({})) : {};
     const competencia = String(corpo.competencia || "");
     if (!/^\d{4}-\d{2}$/.test(competencia)) {
-      return json({ erro: "Informe a competência no formato AAAA-MM." }, 400);
+      return json(req, { erro: "Informe a competência no formato AAAA-MM." }, 400);
     }
 
     // per_page alto para fazer o mínimo de chamadas: cada uma leva 25-40s.
@@ -449,7 +449,7 @@ Deno.serve(async (req) => {
         // no código antigo, e a equivalência é quem liga os dois.
         if (ehConfidencialEquivalente(c, ["2.14"], eq) || ehDeSocio(c.codigo, c.nome, codigoDeReferencia(c.codigo, eq.mapa))) { societarias.contas.add(codigo); societarias.titulos += c.quantos; contas.delete(codigo); }
       }
-      return json({
+      return json(req, {
         competencia,
         escopo: "plano",
         equivalencias: serializar(eq),
@@ -621,7 +621,7 @@ Deno.serve(async (req) => {
       };
     });
 
-    return json({
+    return json(req, {
       competencia,
       buscadoEm: new Date().toISOString(),
       totalTitulosNoMes: itens.length,
@@ -638,6 +638,6 @@ Deno.serve(async (req) => {
       linhas,
     });
   } catch (e) {
-    return json({ erro: e instanceof Error ? e.message : "Falha ao consultar o Mubisys." }, 502);
+    return json(req, { erro: e instanceof Error ? e.message : "Falha ao consultar o Mubisys." }, 502);
   }
 });

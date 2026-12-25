@@ -27,10 +27,10 @@ Deno.serve(async (req) => {
   const pf = preflight(req);
   if (pf) return pf;
 
-  if (!BACKUP_TOKEN) return json({ erro: "Backup não configurado no servidor." }, 503);
+  if (!BACKUP_TOKEN) return json(req, { erro: "Backup não configurado no servidor." }, 503);
   // Comparação simples de token: é um segredo de serviço, não senha de gente.
   const enviado = req.headers.get("x-token") || "";
-  if (enviado !== BACKUP_TOKEN) return json({ erro: "Não autorizado." }, 401);
+  if (enviado !== BACKUP_TOKEN) return json(req, { erro: "Não autorizado." }, 401);
 
   try {
     const corpo = await req.json().catch(() => ({}));
@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
 
     if (action === "getCfg") {
       const { data } = await admin.from("config_global").select("dados").eq("id", "config").maybeSingle();
-      return json({ cfg: data?.dados ?? null });
+      return json(req, { cfg: data?.dados ?? null });
     }
 
     if (action === "list") {
@@ -71,11 +71,11 @@ Deno.serve(async (req) => {
       // Só oferece próxima página quando encheu a atual — página incompleta
       // significa que acabou.
       const nextAfter = linhas.length === PAGINA && ultimo ? { colecao: ultimo.colecao, id: ultimo.id } : null;
-      return json({ registros, nextAfter });
+      return json(req, { registros, nextAfter });
     }
 
-    return json({ erro: `Ação desconhecida: ${action}` }, 400);
+    return json(req, { erro: `Ação desconhecida: ${action}` }, 400);
   } catch (e) {
-    return json({ erro: e instanceof Error ? e.message : "Falha ao ler os registros." }, 500);
+    return json(req, { erro: e instanceof Error ? e.message : "Falha ao ler os registros." }, 500);
   }
 });
