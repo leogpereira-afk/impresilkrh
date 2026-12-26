@@ -8,6 +8,7 @@ import { useFolhaAutomatica } from "@/lib/useFolhaAutomatica";
 import { ehSocio } from "@/lib/societario";
 import { CaixaEmpresa } from "@/components/custos/CaixaEmpresa";
 import { ResumoAutomatico } from "@/components/custos/ResumoAutomatico";
+import { quemEstaEmAviso } from "@/lib/avisoPrevio";
 import { quemEstaEmExperiencia } from "@/lib/emExperiencia";
 import { CATEGORIAS_EXAME, semExameOcupacional } from "@/lib/exameDuplicado";
 import { separarVigentes } from "@/lib/nrVigente";
@@ -52,6 +53,7 @@ export default function Painel() {
   const d = useDominio();
   const drill = useDrill();
   const cicloNome = useCicloAtivo();
+  const { items: movimentos } = useColecao("movimentacoes");
   const { items: documentos } = useColecao("documentos");
   const { items: ferias } = useColecao("ferias");
   const { items: avaliacoes } = useColecao("avaliacoes");
@@ -164,8 +166,10 @@ export default function Painel() {
   }).length;
   // Uma pessoa com data de saída já fica fora de noQuadro, mesmo se estiver
   // em aviso. A previsão de saída precisa olhar o escopo autorizado inteiro.
-  const saidasEmAviso = escopoBruto.filter((c) => c.statusId === "aviso" && emAte30Dias(c.dataDesligamento)).length;
-  const avisosSemData = escopoBruto.filter((c) => c.statusId === "aviso" && !parseData(c.dataDesligamento)).length;
+  const avisos = quemEstaEmAviso(escopoBruto, movimentos, hojeFerias);
+  const saidasEmAviso = avisos.filter(a => emAte30Dias(a.fim)).length;
+  const avisosSemData = avisos.filter(a => !a.fim).length;
+  const avisosVencidos = avisos.filter(a => a.dias !== null && a.dias < 0).length;
   const desligamentosPendentes = escopoBruto.filter((c) => (c.statusId === "aviso" || c.statusId === "experiencia")
     && diasDeCalendario(c.dataDesligamento, hojeFerias) < 0).length;
   const examesProximos = new Set(documentos
@@ -467,7 +471,7 @@ export default function Painel() {
         <CardHeader title="Próximos 30 dias" icon={<CalendarClock className="h-[18px] w-[18px]" />} />
         <CardBody className="flex flex-wrap gap-2">
           <Link className="rh-pendencia" to="/integracao?aba=teste"><strong>{experienciaProxima}</strong> experiência (45 ou 90 dias)</Link>
-          <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{saidasEmAviso}</strong> saída(s) em aviso prévio</Link>
+          <Link className="rh-pendencia" to="/colaboradores"><strong>{saidasEmAviso}</strong> saída(s) em aviso prévio</Link>
           <Link className="rh-pendencia" to="/sst?aba=exames"><strong>{examesProximos}</strong> pessoa(s) com exame vencendo</Link>
           <Link className="rh-pendencia" to="/ferias"><strong>{feriasNoLimite}</strong> pessoa(s) no limite de férias</Link>
         </CardBody>
@@ -506,7 +510,8 @@ export default function Painel() {
         <Link className="rh-pendencia" to="/sst"><strong>{docsAlerta.length}</strong> documento(s) com prazo</Link>
         <Link className="rh-pendencia" to="/sst?aba=exames"><strong>{semExame}</strong> sem exame ocupacional</Link>
         {feriasComPrazoEncerrado > 0 && <Link className="rh-pendencia" to="/ferias"><strong>{feriasComPrazoEncerrado}</strong> com prazo de férias encerrado a conferir</Link>}
-        {avisosSemData > 0 && <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{avisosSemData}</strong> aviso(s) sem data de saída</Link>}
+        {avisosSemData > 0 && <Link className="rh-pendencia" to="/colaboradores"><strong>{avisosSemData}</strong> aviso(s) com data a confirmar</Link>}
+        {avisosVencidos > 0 && <Link className="rh-pendencia" to="/colaboradores"><strong>{avisosVencidos}</strong> aviso(s) com prazo vencido</Link>}
         {desligamentosPendentes > 0 && <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{desligamentosPendentes}</strong> desligamento(s) a conferir</Link>}
         <Link className="rh-pendencia" to="/sst?aba=certificacoes">
           {semRegistroNr ? "NRs sem registro" : <><strong>{nrsAlerta.length}</strong> NR(s) com prazo</>}

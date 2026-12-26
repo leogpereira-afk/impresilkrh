@@ -22,6 +22,9 @@ import { tempoDeCasa, parseData, formatBRL, diaLocalISO } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { TIPOS_ENCARGO, corDoTipo, competenciaLabel } from "@/lib/folha";
 import { foraDaExperiencia, explicar as explicarForaDaExperiencia, type ForaDaExperiencia } from "@/lib/foraDaExperiencia";
+import { AvisosPrevios } from "@/components/colaboradores/avisos-previos";
+import { quemEstaEmAviso } from "@/lib/avisoPrevio";
+import { useHoje } from "@/lib/useHoje";
 import { quemEstaEmExperiencia } from "@/lib/emExperiencia";
 import { feriasEmCurso } from "@/lib/ferias";
 import { cn } from "@/lib/cn";
@@ -272,7 +275,10 @@ export default function Colaboradores() {
   const { items: usuarios } = useColecao("usuarios");
   const podeVerContratos = podeVerContratosFreelancer(sessao, modulosLiberados(sessao, usuarios));
   const { items: contratosFreelancer } = useColecao("freelancers");
-  const hoje = diaLocalISO();
+  const agora = useHoje();
+  const hoje = diaLocalISO(agora);
+  const { items: movimentos } = useColecao("movimentacoes");
+  const avisos = useMemo(() => quemEstaEmAviso(escopo, movimentos, agora), [escopo, movimentos, agora]);
 
 
   // Quem está em férias agora (usado nos cards e no filtro rápido). Vem das
@@ -764,6 +770,11 @@ export default function Colaboradores() {
                     {emExperiencia.length} em experiência{urgente ? " · decidir!" : ""}
                   </span>
                 )}
+                {avisos.length > 0 && (
+                  <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 ring-1 ring-sky-200">
+                    {avisos.length} em aviso prévio
+                  </span>
+                )}
                 {semAdmissao.length > 0 && (
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-300">
                     {semAdmissao.length} sem admissão
@@ -847,6 +858,8 @@ export default function Colaboradores() {
           </p>
         </div>
       )}
+
+      <AvisosPrevios avisos={avisos} nomeCargo={d.nomeCargo} aoPressionarFicha={aoPressionarFicha} />
 
       {/* STATUS DIZ EXPERIÊNCIA, AS DATAS DIZEM OUTRA COISA — some do bloco
           acima em silêncio, inclusive no caso mais caro (passou dos 90 dias). */}
