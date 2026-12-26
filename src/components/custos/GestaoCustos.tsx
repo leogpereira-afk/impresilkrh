@@ -137,6 +137,7 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
     [origem,baseData,hoje,ano,caixaAnterior.dados,consulta.dados,historico]);
   const caixa=useMemo(()=>caixaDaEmpresa(ano,hoje,esperada,consulta.dados??[],historico),[ano,hoje,esperada,consulta.dados,historico]);
   const caixaMes=caixa.meses.find(m=>m.mes===comp);
+  const destaque=caixaMes?.oficial ? caixaMes.base : caixaMes?.api ?? caixaMes?.base;
   const adicionaisMes=consulta.dados?.find(d=>d.mes===comp&&d.estado==="concluida")?.dados;
   const idsEquipe=new Set(origem.pagamentos.filter(p=>pagoNaFolha(p)&&p.pagoEm?.startsWith(comp+"-")).map(idMubiDe).filter(Boolean));
   const semFicha=adicionaisMes?.empresas?.propria && !adicionaisMes.empresas.conflito && !adicionaisMes.empresas.numero && !adicionaisMes.empresas.ausente
@@ -220,16 +221,21 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
       <span>Empresa · {semFicha} {semFicha===1?"título de adicionais sem baixa vinculada":"títulos de adicionais sem baixa vinculada"} no RH. Valores pendentes ficam fora das fichas e do rateio.</span>
       {!olho&&verAdicionais&&acao("Conferir adicionais",()=>operacao("adicionais"))}</div>}
     {pag===0&&<>
-      {baseData==="baixa" && !qtd && caixaMes?.api && <section className="gc-card">
+      {baseData==="baixa" && !qtd && caixaMes && destaque && <section className="gc-card">
         <div className="gc-row gc-between">
-          <h3>Caixa de pessoal · {brl(caixaMes.api.pessoal / 100)}</h3>
+          <h3>Caixa de pessoal · {brl(destaque.pessoal / 100)}</h3>
           {!olho && acao("Detalhar baixas", () => operacao("global"))}
         </div>
         <p className="gc-info">
-          {consulta.erro || !caixaMes.apiAtual ? "Última leitura do Mubisys" : "Mubisys"} até {formatDate(caixaMes.api.ate)} · Inclui encargos e despesas coletivas.
-          {" "}{caixaMes.semFicha} sem ficha ({brl(caixaMes.valorSemFicha / 100)}) · {caixaMes.conferir} a conferir ({brl(caixaMes.valorConferir / 100)}).
+          {caixaMes.posterior ? "Plano e baixas posteriores" : caixaMes.oficial ? "Plano do Mubisys" :
+            !caixaMes.api ? "Relatório da empresa" : consulta.erro || !caixaMes.apiAtual ? "Última leitura do Mubisys" : "Mubisys"} até {formatDate(destaque.ate)} · Inclui encargos e despesas coletivas.
+          {caixaMes.api && <>{" "}{caixaMes.semFicha} sem ficha ({brl(caixaMes.valorSemFicha / 100)}) · {caixaMes.conferir} a conferir ({brl(caixaMes.valorConferir / 100)}).</>}
         </p>
-        {caixaMes.divergente && caixaMes.controle && <small>
+        {caixaMes.posterior && caixaMes.controle && <small>Plano até {formatDate(caixaMes.controle.ate)}. Atualize o relatório para conferir as novas faturas.</small>}
+        {caixaMes.oficial && caixaMes.divergente && caixaMes.controle && caixaMes.noCorte && <small>
+          Plano menos títulos até {formatDate(caixaMes.controle.ate)} · {brl((caixaMes.controle.pessoal-caixaMes.noCorte.pessoal)/100)}. Confira em Caixa e folha.
+        </small>}
+        {!caixaMes.oficial && caixaMes.divergente && caixaMes.controle && <small>
           Relatório até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.controle.pessoal / 100)} · Confira a diferença em Auditoria.
         </small>}
       </section>}
@@ -284,7 +290,7 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
         </section>
       </div>
       <div className="gc-alert"><CircleAlert size={16}/><div><strong>Conferência da empresa</strong> · {base.faltas} sem baixa · {pendentes} com baixa e vínculo a confirmar · {vinculos} sem setor no quadro
-      {caixaMes?.divergente?" · Caixa com divergência":""}<small>Mubisys · {status} (Brasília)</small></div>{acao("Conferir",()=>setPag(5))}</div>
+      {caixaMes?.oficial && caixaMes.divergente?" · Plano e títulos diferem":caixaMes?.divergente?" · Caixa com divergência":""}<small>Mubisys · {status} (Brasília)</small></div>{acao("Conferir",()=>setPag(5))}</div>
       <details className="gc-card"><summary>Composição do mês e critério de rateio</summary><Composicao g={mes} brl={brl}/><p className="gc-info">Divisor da empresa no mês · {mes.divisor} pessoas. Os filtros mantêm o valor da parcela individual.</p></details>
     </>}
     {pag===1&&<section className="gc-card">
@@ -343,14 +349,14 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
         <tr><th>Contrato e reservas</th><td>{pendentes?"A confirmar":"Ver vínculos"}</td><td>{pendentes} com baixa sem vínculo confirmado. Só CLT identificado gera reserva estimada.</td></tr>
         <tr><th>Lotação</th><td>{vinculos?"Incompleta":"Setores informados"}</td><td>{vinculos} no quadro sem setor · {base.linhas.filter(l=>l.quadro&&l.area==="Sem área").length} sem área</td></tr>
         <tr><th>Plano de contas</th><td>{plano==="erp"?"ERP":plano==="contador"?"Contador":"Indisponível"}</td><td>{base.rateio==null?"Rateio não identificado":"Divisor do rateio · "+base.divisor}</td></tr>
-        <tr><th>Caixa da empresa</th><td>{consulta.erro?"Falha na consulta":caixaMes?.divergente?"Divergência":caixaMes?.anterior?"Leitura anterior":caixaMes?.usarApi?"API em uso":"Sem confirmação"}</td>
+        <tr><th>Caixa da empresa</th><td>{consulta.erro?"Falha na consulta":caixaMes?.oficial?(caixaMes.posterior?"Plano e baixas posteriores":caixaMes.divergente?"Plano aplicado · títulos diferentes":"Plano aplicado"):caixaMes?.divergente?"Divergência":caixaMes?.anterior?"Leitura anterior":caixaMes?.usarApi?"API em uso":"Sem confirmação"}</td>
           <td>
-            {caixaMes?.api && <div>API até {formatDate(caixaMes.api.ate)} · {brl(caixaMes.api.pessoal / 100)}</div>}
+            {caixaMes?.oficial && caixaMes.base && <div>Caixa até {formatDate(caixaMes.base.ate)} · {brl(caixaMes.base.pessoal / 100)}</div>}{caixaMes?.api && <div>API até {formatDate(caixaMes.api.ate)} · {brl(caixaMes.api.pessoal / 100)}</div>}
             {caixaMes?.controle && <div>Relatório até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.controle.pessoal / 100)}</div>}
             {!caixaMes?.base && "Sem base para o mês"}
             {caixaMes?.divergente && caixaMes.controle && caixaMes.noCorte && <small>
               {caixaMes.api?.ate !== caixaMes.controle.ate && <>Mubisys até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.noCorte.pessoal / 100)} · </>}
-              Diferença no mesmo corte {brl((caixaMes.noCorte.pessoal - caixaMes.controle.pessoal) / 100)}
+              {caixaMes.oficial ? "Plano menos títulos no mesmo corte" : "Diferença no mesmo corte"} {brl((caixaMes.oficial ? -1 : 1) * (caixaMes.noCorte.pessoal - caixaMes.controle.pessoal) / 100)}
               {caixaMes.noCorte.pessoal === caixaMes.controle.pessoal && " · A composição por verba difere."}
             </small>}
           </td></tr>

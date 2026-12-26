@@ -8,6 +8,8 @@ import { ehSocio } from "@/lib/societario";
 import { adicionais, apurarAdicionais, filtrarAdicionais, type MotivoPendente, type Verba } from "@/lib/adicionaisAno";
 import { competenciaLabel } from "@/lib/folha";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
+import { diaDaRodada } from "@/lib/folhaDiaria";
+import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 
 type Props = {
@@ -85,6 +87,8 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
   ]);
   const porTitulo = useMemo(() => titulares(pagamentos, colaboradores ?? []), [pagamentos, colaboradores]);
   const referencias = dados?.flatMap(m => m.controle ? [m.controle] : []) ?? [];
+  const oficial = useMemo(()=>!soDre && dados?.some(d=>d.controle?.contas)
+    ? caixaDaEmpresa(ano,hoje,diaDaRodada(),dados,[]) : null, [ano,hoje,dados,soDre]);
   const parcial = anoRh.lidos !== anoRh.previstos || anoRh.meses.some((m) => m.falhou || m.atualizando);
   const { linhas, porMotivo, total } = useMemo(
     () => filtrarAdicionais(anoRh.linhas, { mes, verba, motivo, pendentes }),
@@ -147,7 +151,7 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
             : (parcial ? "Leitura parcial. " : "") + anoRh.lidos + " de " + anoRh.previstos +
               " meses disponíveis." + (ano === atual ? " O mês atual está em andamento." : "")}
         </p>
-        {referencias.length > 0 && <p className="mt-2 text-sm text-brand">
+        {!soDre && referencias.length > 0 && <p className="mt-2 text-sm text-brand">
           Relatório da empresa · {referencias.length} meses até {formatDate(referencias[referencias.length - 1].ate)} ·
           {" "}<strong>{dinheiro(referencias.reduce((s, c) => s + c.adicionais, 0))}</strong> de adicionais. Esta referência não se soma aos títulos.
         </p>}
@@ -155,9 +159,9 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {[
               {
-                label: "Pago no Mubi",
-                valor: anoRh.mubi,
-                detalhe: anoRh.quantidade + " títulos distintos",
+                label: oficial ? "Adicionais no caixa" : "Pago no Mubi",
+                valor: oficial?.adicionais ?? anoRh.mubi,
+                detalhe: anoRh.quantidade + " títulos distintos" + (oficial ? " · API " + dinheiro(anoRh.mubi) : ""),
                 cor: "bg-brand text-white",
               },
               {
@@ -201,7 +205,7 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
                 <thead>
                   <tr>
                     <th className="text-left">Mês de caixa</th>
-                    <th>Mubi</th>
+                    {oficial && <th>Caixa</th>}<th>{oficial ? "Títulos da API" : "Mubi"}</th>
                     <th>Também no RH</th>
                     <th>Para conferir</th>
                     <th>Leitura</th>
@@ -221,6 +225,7 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
                           {MESES_PT[i]}
                         </button>
                       </td>
+                      {oficial && <td>{oficial.meses[i]?.base ? dinheiro(oficial.meses[i].base!.adicionais) : "—"}</td>}
                       <td>{m.lido ? dinheiro(m.mubi) : "—"}</td>
                       <td>{m.lido ? dinheiro(m.conferido) : "—"}</td>
                       <td className={m.pendentes ? "font-semibold text-amber-800" : ""}>
@@ -244,7 +249,7 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
                       <tr>
                         <th className="text-left">Verba</th>
                         <th>Títulos</th>
-                        <th>Mubi</th>
+                        {oficial && <th>Caixa</th>}<th>{oficial ? "Títulos da API" : "Mubi"}</th>
                         <th>Também no RH</th>
                         <th>Para conferir</th>
                       </tr>

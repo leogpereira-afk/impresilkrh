@@ -118,3 +118,7 @@ Ao revisar a D-025 no chat do RH, o dono confirmou “Só calcular com CLT expl�
 ## D-028 · 12/12/2026 · Abertura automática do RH
 
 No chat do RH, o dono aprovou a revisão do Financeiro por pessoa e pediu que a abertura dispense a conferência manual. Confirmou “Sim, publicar a abertura automática após os testes”. O Painel e o Financeiro mostram a cobertura, a última leitura e os pagamentos registrados da equipe. Comparações aguardam bases completas. A consulta reconhece o detalhamento de uma conta genérica já paga, preservando valores, vínculos e registros. Exceções permanecem disponíveis na área de importação. A rotina diária às 5h de Brasília e as proteções das D-005 e D-022 a D-027 permanecem. Aplicação em `src/pages/Painel.tsx`, `src/pages/Custos.tsx` e nos componentes de consulta financeira. Registro de Codex em [Auditoria de sincronização](2026-12-12-auditoria-sincronizacao.md).
+
+## D-031 · 26/12/2026 · Caixa pelo plano de contas da empresa
+
+O dono pediu a conciliação dos doze meses com o Mubisys e a publicação da correção. Referência por pagamento com corte, composição e histórico. A API acrescenta somente baixas posteriores em leituras completas. Não atribuir a diferença a pessoas. Complementa D-030, preserva D-005 para futuras gravações. Registro de Codex em [Conciliação anual](2026-12-26-conciliacao-anual.md).
