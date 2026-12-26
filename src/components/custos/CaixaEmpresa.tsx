@@ -15,6 +15,7 @@ type Props = { sessao: string; hoje: string; esperada: string; mes: string; paga
 
 export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto }: Props) {
   const [escolha, selecionar] = useState<{ daFolha: string; caixa: string }>();
+  const [filtro, filtrar] = useState("");
   const ano = Number((mes || hoje).slice(0,4));
   const { dados, erro } = useCaixaAno(ano, sessao);
   const caixa = useMemo(() => caixaDaEmpresa(ano, hoje, esperada, dados ?? [], pagamentos),
@@ -22,14 +23,15 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   const alvo = escolha?.daFolha === mes ? escolha.caixa : mes;
   const atual = caixa.meses.find(m => m.mes === alvo) ?? caixa.meses[caixa.meses.length - 1];
   if (!sessao || ano < 2026 || !atual) return null;
-  const { base, usarApi, divergente, anterior, linhas, cruzado, salAd, rh } = atual;
-  const fonte = base ? (usarApi ? "Baixas da empresa" : "Relatório da empresa") + " até " + formatDate(base.ate) :
+  const { base, controle, api, noCorte, usarApi, divergente, anterior, linhas, cruzado, salAd } = atual;
+  const fonte = base ? (usarApi ? "Baixas do Mubisys" : "Relatório da empresa") + " até " + formatDate(base.ate) :
     erro ? "Consulta indisponível. O RH tentará novamente." : !dados ? "Consultando o caixa…" :
     atual.semEmpresa ? "A API não confirmou a empresa. Total indisponível." : "Aguardando as baixas da empresa.";
   if (compacto) return <div className="mt-2 flex flex-wrap items-center justify-between gap-1 rounded-xl bg-brand px-4 py-3 text-sm text-white">
     <span>Caixa de pessoal · {nomeMes(atual.mes)} {ano} · {erro || anterior ? "Última leitura" : "Por pagamento"}</span>
     <span className="font-bold tabular-nums">{reais(base?.pessoal ?? null)}</span>
     <span className="w-full text-xs text-white/85">{fonte} · Grupo 2.1 com encargos e despesas coletivas</span>
+    {divergente && controle && <span className="w-full text-xs">Conferir o relatório de {formatDate(controle.ate)} · {reais(controle.pessoal)}</span>}
   </div>;
   const recorte = caixa.meses.filter(m => m.mes <= atual.mes);
   const lidos = recorte.filter(m => m.base);
@@ -40,6 +42,8 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
     contas.set(chave,(contas.get(chave) ?? 0) + l.centavos);
   }
   const somaRh = caixa.salAd == null || caixa.rh == null ? null : caixa.salAd - caixa.rh;
+  const exibidas = atual.baixas.filter(l => !filtro || l.situacao === filtro)
+    .sort((a, b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id));
   return (
     <section aria-label="Caixa de pessoal da empresa" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-brand px-4 py-4 text-white sm:px-5">
@@ -58,7 +62,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
             ["Total pago no mês", base?.pessoal, "Grupo 2.1 do Mubi"],
             ["Salários e adiantamentos", salAd, "Incluídos no total do mês"],
             ["Adicionais", base?.adicionais, "Incluídos no total do mês"],
-            ["Acumulado até " + nomeMes(atual.mes), acumulado, lidos.length + " de " + recorte.length + " meses com dados" + (recorte.some(m=>m.anterior||!m.base) ? " · com ressalvas" : "")],
+            ["Acumulado até " + nomeMes(atual.mes), acumulado, lidos.length + " de " + recorte.length + " meses com dados" + (recorte.some(m=>m.anterior||m.divergente||!m.base) ? " · com ressalvas" : "")],
           ].map(([titulo, valor, legenda], i) => <div key={i} className={"min-w-0 rounded-xl p-2.5 sm:p-3 " + (i === 0 ? "bg-teal-50 text-teal-950" : "bg-slate-50 text-brand-ink")}>
             <div className="flex min-h-8 items-center text-xs font-medium sm:min-h-0">{titulo}</div>
             <div className="my-1 break-words text-[13px] font-semibold tabular-nums sm:text-lg">{reais(typeof valor === "number" ? valor : null)}</div>
@@ -66,20 +70,49 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
           </div>)}
         </div>
         <p className="text-xs leading-5 text-slate-600">O caixa inclui despesas coletivas e segue a data do pagamento. A folha usa vencimentos do dia 16 ao dia 15. Não some as duas visões.</p>
-        {(erro || anterior || caixa.pendentes > 0) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
-          {erro ? "Sem resposta. Veja a data da última leitura disponível." : divergente ? "O relatório e a API diferem no mesmo período. Vale o relatório até a data indicada." :
-            base && !usarApi ? "Referência do relatório. A atualização automática ainda não confirmou todo o mês." :
-            "O acumulado contém meses sem leitura atual."}</p>}
+        {(erro || anterior) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          {erro ? "Sem resposta. Veja a data da última leitura disponível." : !usarApi
+            ? "O total usa o relatório da empresa até a data indicada." : "A última leitura disponível ainda não cobre o período esperado."}</p>}
+        {divergente && controle && noCorte && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950">
+          <strong>Conferência até {formatDate(controle.ate)}</strong> · Relatório da empresa {reais(controle.pessoal)} · Mubisys {reais(noCorte.pessoal)}.
+          {" "}{controle.pessoal === noCorte.pessoal
+            ? "Os totais coincidem, mas a composição por verba difere."
+            : "Diferença no mesmo período (Mubisys menos relatório) " + reais(noCorte.pessoal - controle.pessoal) + "."}
+        </p>}
+        {api && <details key={atual.mes} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+          <summary className="cursor-pointer font-semibold leading-5 text-brand">
+            Baixas do Mubisys até {formatDate(api.ate)} · {reais(api.pessoal)} em pessoal · {atual.semFicha} sem ficha · {atual.conferir} a conferir
+          </summary>
+          <p className="my-2 leading-5 text-slate-700">
+            Mesmo título, data e valor no RH {reais(cruzado)} · Sem ficha {reais(atual.valorSemFicha)} · A conferir {reais(atual.valorConferir)}.
+            {" "}As baixas sem ficha incluem encargos e despesas coletivas. Serviços externos ficam fora do total de pessoal.
+          </p>
+          <label className="flex flex-wrap items-center gap-2 font-medium">Filtrar baixas
+            <select className="min-h-9 rounded-lg border border-slate-300 bg-white px-2" value={filtro} onChange={e => filtrar(e.target.value)}>
+              <option value="">Todas as baixas</option>
+              <option>Sem ficha</option><option>A conferir</option><option>Conferida</option><option>Fora de pessoal</option>
+            </select>
+            <span>{exibidas.length} de {atual.baixas.length}</span>
+          </label>
+          <div className="mt-3 max-h-80 overflow-auto">
+            <table className="w-full whitespace-nowrap text-left tabular-nums [&_td]:p-2 [&_th]:p-2">
+              <caption className="sr-only">Baixas de {nomeMes(atual.mes)} por título e data de pagamento</caption>
+              <thead className="sticky top-0 bg-slate-200"><tr><th>Pagamento</th><th>Título</th><th>Conta</th><th>Vínculo no RH</th><th className="text-right">Valor</th></tr></thead>
+              <tbody>{exibidas.map(l => <tr className="border-b border-slate-200" key={l.id + ":" + l.dia}>
+                <td>{formatDate(l.dia)}</td><td>{l.id}</td><td>{l.codigo} · {grupos[l.verba]}</td>
+                <td>{l.situacao}</td><td className="text-right">{reais(l.centavos)}</td>
+              </tr>)}</tbody>
+            </table>
+            {!exibidas.length && <p className="p-3">Nenhuma baixa com esse filtro.</p>}
+          </div>
+        </details>}
         <details>
           <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold text-brand">
             <ChevronDown size={16}/> Ver contas e comparação mensal
           </summary>
           {!!base && <p className="mt-3 text-xs leading-5 text-slate-600">
-            {usarApi && <>Mesmo título, dia e valor no RH em {reais(cruzado)}. Os demais {reais(base.pessoal - cruzado)} incluem despesas coletivas e baixas sem correspondência exata. </>}
             {atual.copias > 0 && <>{atual.copias} cópia(s) idêntica(s) ignorada(s). </>}
             {atual.semEmpresa > 0 && <>{atual.semEmpresa} título(s) sem empresa comprovada. </>}
-            {divergente && atual.api && <>A API mostra {reais(atual.api.pessoal)} até {formatDate(atual.api.ate)}. </>}
-            {divergente && atual.api && atual.api.ate === base.ate && <>A diferença da API em relação ao relatório é {reais(atual.api.pessoal - base.pessoal)}. </>}
             A diferença entre os sistemas não comprova saldo a pagar.
           </p>}
           <div className="mt-3 overflow-x-auto">
@@ -97,7 +130,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
             </table>
           </div>
           {!!contas.size && <div className="mt-4">
-            <h3 className="text-sm font-semibold">Contas pagas em {nomeMes(atual.mes)} · fora de 2.1 em separado</h3>
+            <h3 className="text-sm font-semibold">Contas do Mubisys até {formatDate(api!.ate)} · fora de 2.1 em separado</h3>
             <dl className="mt-2 grid gap-x-6 text-xs sm:grid-cols-2">{[...contas].sort(([a],[b]) => a.localeCompare(b,"pt-BR",{numeric:true})).map(([k,v]) =>
               <div className="flex justify-between gap-2 border-b border-slate-100 py-2" key={k}><dt>{k}</dt><dd className="whitespace-nowrap font-semibold tabular-nums">{reais(v)}</dd></div>)}</dl>
             {!!atual.externos && <p className="mt-2 text-xs text-slate-600">Serviços e comissões externos somam {reais(atual.externos)} e ficam fora do total de pessoal.</p>}

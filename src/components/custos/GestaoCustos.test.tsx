@@ -6,10 +6,11 @@ import type { CaixaMes } from "@/lib/adicionaisAno";
 import type { FonteGestao } from "@/lib/gestaoCustos";
 import { compLabel, compLabelLongo } from "@/lib/custos";
 import { GestaoCustos } from "./GestaoCustos";
+import { CaixaEmpresa } from "./CaixaEmpresa";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/lib/useConsultaFolha", () => ({
-  useCaixaAno: (ano: number) => ({ dados: ano === 2025 ? [caixa] : [], erro: false }),
+  useCaixaAno: (ano: number) => ({ dados: ano === 2025 ? [caixa] : ano === 2026 ? [atualizado] : [], erro: false }),
 }));
 vi.mock("@/lib/store", () => ({ useColecao: () => ({ items: [] }) }));
 
@@ -21,6 +22,19 @@ const caixa: CaixaMes = {
   dados: {
     em: hoje, ate: hoje, empresas: { propria: 1, outra: 0, numero: 0, conflito: 0, ausente: 0 }, linhas: [],
     outras: [{ id: "simulado", codigo: "2.1.4", verba: "salario", centavos: 8000, dia: hoje, dre: true, vencimento: hoje }],
+  },
+};
+const corte = "2026-01-10";
+const leituraAtual = "2026-01-22";
+const atualizado: CaixaMes = {
+  mes: "2026-01", rodada: leituraAtual, estado: "concluida", caixa: false,
+  controle: { ate: corte, pessoal: 7500, salario: 7500, adiantamento: 0, adicionais: 0 },
+  dados: {
+    em: leituraAtual, ate: leituraAtual, empresas: { propria: 2, outra: 0, numero: 0, conflito: 0, ausente: 0 }, linhas: [],
+    outras: [
+      { id: "teste-a", codigo: "2.1.4", verba: "salario", centavos: 8000, dia: corte, dre: true, vencimento: corte },
+      { id: "teste-b", codigo: "2.1.5", verba: "adiantamento", centavos: 3000, dia: leituraAtual, dre: true, vencimento: leituraAtual },
+    ],
   },
 };
 const ids = [1, 2, 3].map(n => String(n).padStart(6, "0"));
@@ -76,6 +90,25 @@ function selecionar(rotulo: string, valor: string) {
   expect(campo.value).toBe(valor);
 }
 const linhas = (el: Element = div) => [...el.querySelectorAll("tbody tr")].map(texto);
+
+it("leva do caixa de pessoal à lista de baixas e mantém a referência antiga para comparação", () => {
+  expect(texto()).toContain("Caixa de pessoal · R$ 80,00");
+  clicar("Detalhar baixas");
+  expect(abrirAba).toHaveBeenCalledWith("global");
+  act(() => root.render(<CaixaEmpresa sessao="teste" hoje={leituraAtual} esperada={leituraAtual}
+    mes={atualizado.mes} pagamentos={[]}/>));
+  expect(texto()).toContain("Baixas do Mubisys até 22/01/2026");
+  expect(texto()).toContain("Total pago no mêsR$ 110,00");
+  expect(texto()).toContain("Relatório da empresa R$ 75,00 · Mubisys R$ 80,00");
+  expect(texto()).toContain("2 sem ficha");
+  const detalhe = div.querySelector("details")!;
+  expect(linhas(detalhe)).toHaveLength(2);
+  const seletor = detalhe.querySelector("select")!;
+  act(() => { seletor.value = "Conferida"; seletor.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(texto(detalhe)).toContain("Nenhuma baixa com esse filtro");
+  act(() => { seletor.value = "Sem ficha"; seletor.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(linhas(detalhe)[0]).toContain("teste-b");
+});
 
 it("parte do setor, distingue homônimos pelo ID, retorna ao grupo e abre o demonstrativo correto", () => {
   expect(texto()).toContain("Base parcial · 2 de 3 com baixa no quadro");

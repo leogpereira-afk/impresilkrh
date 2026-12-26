@@ -220,6 +220,19 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
       <span>Empresa · {semFicha} {semFicha===1?"título de adicionais sem baixa vinculada":"títulos de adicionais sem baixa vinculada"} no RH. Valores pendentes ficam fora das fichas e do rateio.</span>
       {!olho&&verAdicionais&&acao("Conferir adicionais",()=>operacao("adicionais"))}</div>}
     {pag===0&&<>
+      {baseData==="baixa" && !qtd && caixaMes?.api && <section className="gc-card">
+        <div className="gc-row gc-between">
+          <h3>Caixa de pessoal · {brl(caixaMes.api.pessoal / 100)}</h3>
+          {!olho && acao("Detalhar baixas", () => operacao("global"))}
+        </div>
+        <p className="gc-info">
+          {consulta.erro || !caixaMes.apiAtual ? "Última leitura do Mubisys" : "Mubisys"} até {formatDate(caixaMes.api.ate)} · Inclui encargos e despesas coletivas.
+          {" "}{caixaMes.semFicha} sem ficha ({brl(caixaMes.valorSemFicha / 100)}) · {caixaMes.conferir} a conferir ({brl(caixaMes.valorConferir / 100)}).
+        </p>
+        {caixaMes.divergente && caixaMes.controle && <small>
+          Relatório até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.controle.pessoal / 100)} · Confira a diferença em Auditoria.
+        </small>}
+      </section>}
       <div className="gc-kpis">
         {([[Wallet,"Pago à equipe",brl(mes.pago),mes.pagos+" pessoas com pagamento"],
            [BarChart3,"Custo realizado",brl(mes.realizado),f.tipo?"Selecione todas as verbas":(mes.parcial?"Parcial · ":"")+(mes.rateio==null?"Sem rateio confirmado":mes.encargos==null?"Inclui rateio":"Inclui encargos e rateio")],
@@ -330,11 +343,19 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
         <tr><th>Contrato e reservas</th><td>{pendentes?"A confirmar":"Ver vínculos"}</td><td>{pendentes} com baixa sem vínculo confirmado. Só CLT identificado gera reserva estimada.</td></tr>
         <tr><th>Lotação</th><td>{vinculos?"Incompleta":"Setores informados"}</td><td>{vinculos} no quadro sem setor · {base.linhas.filter(l=>l.quadro&&l.area==="Sem área").length} sem área</td></tr>
         <tr><th>Plano de contas</th><td>{plano==="erp"?"ERP":plano==="contador"?"Contador":"Indisponível"}</td><td>{base.rateio==null?"Rateio não identificado":"Divisor do rateio · "+base.divisor}</td></tr>
-        <tr><th>Caixa da empresa</th><td>{consulta.erro?"Falha na consulta":caixaMes?.divergente?"Divergência":caixaMes?.anterior?"Leitura anterior":caixaMes?.usarApi?"API em uso":"Sem confirmação"}</td><td>{caixaMes?.base?(caixaMes.usarApi?"API":"Relatório")+" até "+formatDate(caixaMes.base.ate)+" · "+brl(caixaMes.base.pessoal/100):"Sem base para o mês"}
-        {caixaMes?.divergente&&caixaMes.api&&<small>API até {formatDate(caixaMes.api.ate)} · {brl(caixaMes.api.pessoal/100)}
-          {caixaMes.base?.ate===caixaMes.api.ate&&" · Diferença no mesmo corte "+brl((caixaMes.api.pessoal-caixaMes.base.pessoal)/100)}</small>}</td></tr>
+        <tr><th>Caixa da empresa</th><td>{consulta.erro?"Falha na consulta":caixaMes?.divergente?"Divergência":caixaMes?.anterior?"Leitura anterior":caixaMes?.usarApi?"API em uso":"Sem confirmação"}</td>
+          <td>
+            {caixaMes?.api && <div>API até {formatDate(caixaMes.api.ate)} · {brl(caixaMes.api.pessoal / 100)}</div>}
+            {caixaMes?.controle && <div>Relatório até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.controle.pessoal / 100)}</div>}
+            {!caixaMes?.base && "Sem base para o mês"}
+            {caixaMes?.divergente && caixaMes.controle && caixaMes.noCorte && <small>
+              {caixaMes.api?.ate !== caixaMes.controle.ate && <>Mubisys até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.noCorte.pessoal / 100)} · </>}
+              Diferença no mesmo corte {brl((caixaMes.noCorte.pessoal - caixaMes.controle.pessoal) / 100)}
+              {caixaMes.noCorte.pessoal === caixaMes.controle.pessoal && " · A composição por verba difere."}
+            </small>}
+          </td></tr>
       </tbody></table></div>
-      <p className="gc-info">O caixa segue a data de pagamento. A folha segue o vencimento. Quando os valores divergem no mesmo corte, prevalece o relatório do caixa. Uma diferença entre bases não comprova dívida.</p>
+      <p className="gc-info">O caixa segue a data de pagamento. A folha segue o vencimento. A comparação considera as baixas do Mubisys até a data do relatório. As baixas posteriores entram na consulta atualizada.</p>
       <div className="gc-row">{acao("Ver equipe sem baixa",()=>{setF({...semFiltros,situacao:"faltas"});buscar("");setPag(2)})}
         {acao("Ver vínculos a confirmar",()=>{setF({...semFiltros,contrato:"A confirmar",situacao:"pagos"});buscar("");setPag(2)})}
         {!olho&&acao("Abrir caixa e folha",()=>operacao("global"))}</div>

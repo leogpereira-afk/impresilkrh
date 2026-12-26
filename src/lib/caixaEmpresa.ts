@@ -22,8 +22,7 @@ function controleValido(c: ControleCaixa, mes: string, hoje: string) {
   return dia(c.ate) && c.ate.startsWith(mes + "-") && c.ate <= hoje &&
     [c.pessoal, c.salario, c.adiantamento, c.adicionais].every(Number.isSafeInteger);
 }
-function confere(c: ControleCaixa, linhas: MovimentoPessoal[]) {
-  const base = resumo(linhas.filter(l => l.dia <= c.ate), c.ate);
+function confere(c: ControleCaixa, base: ControleCaixa) {
   return c.pessoal === base.pessoal && c.salario === base.salario && c.adiantamento === base.adiantamento &&
     c.adicionais === base.adicionais;
 }
@@ -60,27 +59,39 @@ export function caixaDaEmpresa(ano: number, hoje: string, esperada: string, dado
       const api = d?.empresas && Array.isArray(d.outras) && validas && !semEmpresa(d) &&
         d.empresas.propria > 0 && candidatas.some(interno) && controleValido(resumo(candidatas,d.ate), mes, hoje)
         ? resumo(candidatas, d.ate) : null;
-      const divergente = !!(c && api && api.ate >= c.ate && !confere(c, candidatas));
-      const usarApi = !!api && (!c || (api.ate >= c.ate && !divergente));
-      const base = usarApi ? api : c;
-      const linhas = usarApi ? candidatas : [];
-      const ate = base?.ate;
       const fimMes = new Date(Date.UTC(ano, Number(mes.slice(-2)), 0)).toISOString().slice(0, 10);
-      const anterior = !!base && (!usarApi || fonte?.estado !== "concluida" || fonte.rodada !== esperada ||
-        ate! < (fimMes < esperada ? fimMes : esperada));
+      const apiAtual = !!api && fonte?.estado === "concluida" && fonte.rodada === esperada &&
+        api.ate >= (fimMes < esperada ? fimMes : esperada);
+      const noCorte = c && api && api.ate >= c.ate
+        ? resumo(candidatas.filter(l => l.dia <= c.ate), c.ate) : null;
+      const divergente = !!(c && noCorte && !confere(c, noCorte));
+      // O controle continua valendo no próprio corte. Ele não deve congelar
+      // uma leitura diária completa que já cobre pagamentos posteriores.
+      const usarApi = !!api && (!c || (api.ate >= c.ate && !divergente) || (apiAtual && api.ate > c.ate));
+      const base = usarApi ? api : c;
+      const linhas = api ? candidatas : [];
+      const ate = base?.ate;
+      const anterior = !!base && (!usarApi || !apiAtual);
       const salAd = base ? base.salario + base.adiantamento : null;
       const rh = datados.filter(p => p.pagoEm!.startsWith(mes + "-") && ate && p.pagoEm! <= ate &&
         ["Salário","Adiantamento"].includes(p.tipo)).reduce((n,p) => n + Math.round(p.valor * 100),0);
       // Cruzamento conservador. Uma baixa sem título idêntico continua no
       // total da empresa. Não cria direito a um lançamento na ficha.
-      const cruzado = somar(linhas, l => {
+      const baixas = linhas.map(l => {
         const ficha = porTitulo.get(l.id);
-        if (!interno(l) || ficha?.length !== 1 || d?.conflitos?.includes(l.id)) return false;
+        if (!interno(l)) return { ...l, situacao: "Fora de pessoal" };
+        if (!ficha?.some(p => p.colaboradorId)) return { ...l, situacao: "Sem ficha" };
         const p = ficha[0];
-        return !!p.colaboradorId && !ehManual(p) && !!p.statusErp && pagoNaFolha(p) &&
+        const exata = ficha.length === 1 && !d?.conflitos?.includes(l.id) && !ehManual(p) && !!p.statusErp && pagoNaFolha(p) &&
           p.pagoEm === l.dia && Math.round(p.valor * 100) === l.centavos;
+        return { ...l, situacao: exata ? "Conferida" : "A conferir" };
       });
-      return { mes, base, api, usarApi, divergente, anterior, salAd, rh, linhas, cruzado,
+      const cruzado = baixas.reduce((n, l) => n + (l.situacao === "Conferida" ? l.centavos : 0), 0);
+      const semFicha = baixas.filter(l => l.situacao === "Sem ficha");
+      const conferir = baixas.filter(l => l.situacao === "A conferir");
+      return { mes, base, controle: c, api, apiAtual, noCorte, usarApi, divergente, anterior, salAd, rh, linhas, cruzado,
+        baixas, semFicha: semFicha.length, valorSemFicha: somar(semFicha, interno),
+        conferir: conferir.length, valorConferir: somar(conferir, interno),
         copias: d?.copias ?? 0, semEmpresa: semEmpresa(d), externos: somar(linhas, l => !interno(l)) };
     });
   const lidos = meses.filter(m => m.base);
@@ -88,5 +99,5 @@ export function caixaDaEmpresa(ano: number, hoje: string, esperada: string, dado
     lidos.length ? lidos.reduce((n, m) => n + f(m), 0) : null;
   return { meses, lidos: lidos.length, total: soma(m => m.base!.pessoal),
     salAd: soma(m => m.salAd!), adicionais: soma(m => m.base!.adicionais), rh: soma(m => m.rh),
-    pendentes: meses.filter(m => m.anterior || !m.base).length };
+    pendentes: meses.filter(m => m.anterior || m.divergente || !m.base).length };
 }

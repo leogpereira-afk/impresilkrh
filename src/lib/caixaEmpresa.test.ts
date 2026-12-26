@@ -67,14 +67,30 @@ describe("Caixa independente da folha",()=>{
     expect(ler(caixa,[{...p,pagoEm:undefined}]).rh).toBe(0);
     expect(ler({...caixa,dados:{...dados,conflitos:["33"]}}).meses[1].cruzado).toBe(0);
   });
-  it("adota uma fonte por vez e só compara até o corte do relatório",()=>{
+  it("mostra as baixas mais recentes e compara a divergência apenas até o corte do relatório",()=>{
     const novo={...linha,id:"55",dia:"2026-02-17"};
     const teste={...caixa,controle,dados:{...dados,outras:[linha,novo]}};
     expect(ler(teste).total).toBe(27690);
     const divergente={...teste,controle:{...controle,pessoal:17400}};
     const res=ler(divergente,[p,{...p,id:"mubi-55",idMubi:"55",pagoEm:novo.dia}]);
-    expect(res).toMatchObject({total:17400,rh:12345});
-    expect(res.meses[1]).toMatchObject({usarApi:false,divergente:true,anterior:true});
+    expect(res).toMatchObject({total:27690,rh:24690});
+    expect(res.meses[1]).toMatchObject({usarApi:true,divergente:true,anterior:false,
+      controle:{pessoal:17400},noCorte:{pessoal:15345},base:{ate:rodada},cruzado:24690});
+    for (const variante of [{estado:"falha"},{estado:"processando"},{rodada:"2026-02-17"},
+      {dados:{...teste.dados,ate:"2026-02-17"}}]) {
+      expect(ler({...divergente,...variante}).meses[1]).toMatchObject({usarApi:false,anterior:true,base:{pessoal:17400}});
+    }
+    const mesmoCorte={...divergente,controle:{...divergente.controle,ate:rodada}};
+    expect(ler(mesmoCorte).meses[1]).toMatchObject({usarApi:false,divergente:true,base:{pessoal:17400},api:{pessoal:27690}});
+  });
+  it("preserva cada baixa por dia e distingue a falta de ficha de um título divergente ou externo",()=>{
+    const parcial={...linha,dia:"2026-02-15",centavos:555};
+    const mesLido=ler({...caixa,dados:{...dados,outras:[linha,parcial,fora]}}).meses[1];
+    expect(mesLido).toMatchObject({cruzado:12345,semFicha:1,valorSemFicha:3000,
+      conferir:1,valorConferir:555,externos:4500,base:{pessoal:15900}});
+    expect(mesLido.baixas.map(l=>l.situacao)).toEqual(["Sem ficha","Conferida","A conferir","Fora de pessoal"]);
+    expect(ler({...caixa,dados:{...dados,conflitos:["33"]}}).meses[1]).toMatchObject({conferir:1,cruzado:0});
+    expect(ler({...caixa,dados:{...dados,empresas:{...empresas,conflito:1}}}).meses[1].baixas).toEqual([]);
   });
   it("não mascara empresa ausente, cópia conflitante, mês futuro ou consulta incompleta com zero",()=>{
     const indefinido={...caixa,dados:{...dados,empresas:{...empresas,ausente:1}}};
