@@ -105,8 +105,9 @@ export function buscarTelas(telas: readonly TelaBuscavel[], termo: string): Tela
 export function destinosDaBusca(telas: readonly TelaBuscavel[], master = false): TelaBuscavel[] {
   const destinos: TelaBuscavel[] = [];
   for (const t of telas) {
-    destinos.push({ ...t, href: t.href === '/custos' ? '/custos?aba=global' : t.href === '/ponto' ? '/ponto?aba=ponto' : t.href });
+    destinos.push({ ...t, href: t.href === '/custos' ? '/custos?aba=gestao' : t.href === '/ponto' ? '/ponto?aba=ponto' : t.href });
     const filhos: { aba: string; label: string; apelidos: string[] }[] = t.href === '/custos' ? [
+      {aba:'global',label:'Caixa e folha',apelidos:['caixa','folha geral','rateio']},
       {aba:'adicionais',label:'Adicionais do ano',apelidos:['penduricalhos','honorários adicionais','comissões','bônus','horas extras']},
       {aba:'custos',label:'Pagamentos por pessoa',apelidos:['pessoa','recebimentos','ganhos','remuneração','custo com impostos','gráfico individual','salário mensal']},
       {aba:'sync',label:'Importação e conferência',apelidos:['sincronizacao','importar','erp','mubisys']},
@@ -143,6 +144,21 @@ export function destinosDaBusca(telas: readonly TelaBuscavel[], master = false):
     ] : t.href === '/vagas' ? [{aba:'banco',label:'Banco de talentos',apelidos:['curriculo','banco','talento']}
     ] : t.href === '/documentos' ? [{aba:'pops',label:'Procedimentos (POPs)',apelidos:['procedimento','pop']}] : [];
     for (const f of filhos) destinos.push({href:`${t.href}?aba=${f.aba}`,label:f.label,grupo:t.label,apelidos:f.apelidos});
+    if (t.href === '/custos') {
+      const visoes = [
+        ['resumo', 'Painel de gestão', 'visão executiva', 'dashboard'],
+        ['setores', 'Custos por setor', 'por setor', 'custo por setor', 'custo por área'],
+        ['pessoas', 'Custo por pessoa', '13º', '13°', '13o', 'décimo terceiro', 'custo real', 'honorários'],
+        ['comparativos', 'Comparativos de custos', 'comparar pessoas', 'comparar setores'],
+        ['evolucao', 'Evolução dos custos', 'evolução mensal'],
+        ['auditoria', 'Auditoria financeira', 'conectores', 'pendências da folha'],
+      ];
+      for (const [visao,label,...apelidos] of visoes) destinos.push({
+        href: '/custos?aba=gestao&visao=' + visao,
+        label, grupo:t.label, apelidos,
+      });
+    }
+    if (t.href === '/colaboradores') destinos.push({href:'/colaboradores?status=aviso',label:'Aviso prévio',grupo:t.label,apelidos:['em aviso','fim do aviso','aviso trabalhado']});
     if (t.href === '/colaboradores') destinos.push({href:'/colaboradores?status=freelancer',label:'Freelancers no quadro',grupo:t.label,apelidos:['freelancer','freela']});
   }
   return destinos;

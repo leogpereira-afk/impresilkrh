@@ -80,7 +80,7 @@ const linhas = (el: Element = div) => [...el.querySelectorAll("tbody tr")].map(t
 it("parte do setor, distingue homônimos pelo ID, retorna ao grupo e abre o demonstrativo correto", () => {
   expect(texto()).toContain("Base parcial · 2 de 3 com baixa no quadro");
   clicar("Por setor");
-  clicar("Setores");
+  expect(texto()).toContain("Setores informados");
   expect(linhas().some(l => l.startsWith("Sem setor"))).toBe(true);
   clicar("Corte");
   expect(texto(dialogo())).toContain("Pago R$ 12,00");

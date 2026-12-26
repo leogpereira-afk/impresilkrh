@@ -23,6 +23,7 @@ const paginas = [
 type Dim = "areas"|"setores";
 type Dinheiro = (n?:number|null)=>string;
 type Props = {
+  visaoInicial?: string | null;
   verAdicionais?:boolean; reuniao?:boolean; aoOcultar?:(v:boolean)=>void;
   fonte: FonteGestao; comp: string; competencias: string[]; escolher: (s:string)=>void;
   sessao:string; esperada:string; hoje:string; historico:Pagamento[]; rodada?:MesDiario;
@@ -114,11 +115,11 @@ function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGes
   </div>;
 }
 
-export function GestaoCustos({verAdicionais,reuniao,aoOcultar,fonte:origem,comp,competencias,escolher,sessao,esperada,hoje,historico,rodada,leitura,falha,plano,abrirAba,abrirFicha}:Props){
+export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte:origem,comp,competencias,escolher,sessao,esperada,hoje,historico,rodada,leitura,falha,plano,abrirAba,abrirFicha}:Props){
   const [baseData,setBaseData]=useState<Base>("baixa");
-  const [pag,setPag]=useState(0);
+  const [pag,setPag]=useState(() => Math.max(0, ["resumo","setores","pessoas","comparativos","evolucao","auditoria"].indexOf(visaoInicial ?? "")));
   const [f,setF]=useState(semFiltros);
-  const [dim,setDim]=useState<Dim>("areas");
+  const [dim,setDim]=useState<Dim>(visaoInicial === "setores" ? "setores" : "areas");
   const [local,setLocal]=useState(false);
   const olho=reuniao??local;
   const ocultar=aoOcultar??setLocal;
@@ -186,7 +187,7 @@ export function GestaoCustos({verAdicionais,reuniao,aoOcultar,fonte:origem,comp,
   const faixa=<div className="gc-row gc-between"><div><strong>{tituloMes}</strong> · {baseData==="baixa"?"Pagamentos":"Vencimentos"} de {formatDate(janela.inicio)} a {formatDate(janela.fim)}</div>
     <span>{mes.parcial?"Base parcial":"Base conferida"} · {quadroPagos} de {mes.quadro} com baixa no quadro{mes.fora>0?" · "+mes.fora+" fora do quadro":""}</span></div>;
   return <div className="gc">
-    <div className="gc-nav">{paginas.map(([rotulo,Icon],i)=><button type="button" key={rotulo} aria-pressed={pag===i} onClick={()=>setPag(i)}><Icon size={16}/>{rotulo}</button>)}</div>
+    <div className="gc-nav">{paginas.map(([rotulo,Icon],i)=><button type="button" key={rotulo} aria-pressed={pag===i} onClick={()=>{ if (i===1 && pag!==1) setDim("setores"); setPag(i); }}><Icon size={16}/>{rotulo}</button>)}</div>
     <div className="gc-controles">
       <Seletor label="Período" value={baseData} options={[["baixa","Data de pagamento"],["competencia","Competência · 16 a 15"]]} onChange={v=>{setBaseData(v as Base);detalhe(undefined)}}/>
       <Seletor label={baseData==="baixa"?"Mês":"Competência"} options={[...competencias].reverse().map(m=>[m,compLabelLongo(m)])} value={comp} onChange={v=>{escolher(v);if(de>v)inicio("");if(ref>=v)referencia("")}}/>

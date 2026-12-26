@@ -1,4 +1,4 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { posicao9Box, avaliacoesDoCiclo } from "@/lib/matriz9Box";
 import { Calibrar9Box } from "@/components/Calibrar9Box";
 import { useAbaNaUrl } from "@/lib/useAbaNaUrl";
@@ -132,7 +132,14 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 // ===================== Página =====================
 export default function Desempenho() {
-  const [abaAtual, mudarAbaAtual] = useAbaNaUrl("desempenho", ["9box", "avaliacoes", "metas", "pdi", "feedbacks", "pesquisas"], "9box");
+  // Atalhos externos não são preferências de aba. Ignore inclusive os que
+  // foram salvos por versões anteriores e mantenha os links antigos válidos.
+  const [abaAtual, mudarAbaAtual] = useAbaNaUrl("desempenho", ["9box", "avaliacoes", "metas", "pdi"], "9box");
+  const [parametros] = useSearchParams();
+  const navegar = useNavigate();
+  const destino = (id: string | null) => id === "feedbacks" ? "/nps?aba=feedbacks"
+    : id === "pesquisas" ? "/nps?aba=acervo" : null;
+  const atalho = destino(parametros.get("aba"));
   const sessao = useSessao();
   const d = useDominio();
   const toast = useToast();
@@ -287,16 +294,17 @@ export default function Desempenho() {
       id: "feedbacks",
       label: "Feedbacks",
       icon: <MessageSquare className="h-4 w-4" />,
-      conteudo: <Navigate to="/nps?aba=feedbacks" replace />,
+      conteudo: null,
     },
     {
       id: "pesquisas",
       label: "Pesquisas e Dinâmicas",
       icon: <ClipboardList className="h-4 w-4" />,
-      conteudo: <Navigate to="/nps?aba=acervo" replace />,
+      conteudo: null,
     },
   ];
 
+  if (atalho) return <Navigate to={atalho} replace />;
   return (
     <div>
       <PageHeader
@@ -357,7 +365,11 @@ export default function Desempenho() {
       </div>
 
       <div className="mt-4">
-        <Tabs ativa={abaAtual} aoMudar={mudarAbaAtual} abas={abas} />
+        <Tabs ativa={abaAtual} aoMudar={id => {
+          const url = destino(id);
+          if (url) navegar(url);
+          else mudarAbaAtual(id);
+        }} abas={abas} />
       </div>
       <div className="mt-4">
         <Card idPersistencia="desempenho:media-setor" abertoInicial={false}>

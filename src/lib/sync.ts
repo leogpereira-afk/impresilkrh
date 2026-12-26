@@ -33,7 +33,8 @@ const MAX_TENTATIVAS = 25; // descarta a ação após N falhas permanentes
 // Cabeçalho de autorização: o crachá (JWT) da sessão do Supabase Auth.
 function cabecalhoAuth(): Record<string, string> {
   const t = tokenAtual();
-  return t ? { authorization: `Bearer ${t}` } : {};
+  if (!t) throw new ErroHttp(401, "Sessão indisponível.");
+  return { authorization: `Bearer ${t}` };
 }
 
 type Tipo = "upsert" | "delete";
@@ -77,16 +78,18 @@ export function desligarSync(): void { gravarCfg({ desligado: true }); recalcSta
 
 // ------------------------------- status -------------------------------------
 let status: StatusSync = syncHabilitado() ? "pending" : "off";
-const erros = new Map<string, { leitura?: StatusSync; envio?: StatusSync }>();
-const detalhesErros = new Map<string, Partial<Record<"leitura" | "envio", string>>>();
-function marcarErro(tipo: "leitura" | "envio", erro?: unknown, etapa?: string) {
+type Canal = "leitura" | "envio" | "configuracoes" | "leituraConfig";
+const erros = new Map<string, Partial<Record<Canal, StatusSync>>>();
+const detalhesErros = new Map<string, Partial<Record<Canal, string>>>();
+function marcarErro(tipo: Canal, erro?: unknown, etapa?: string) {
   const contexto = contextoDoUsuario();
   const atual = erros.get(contexto) ?? {};
   atual[tipo] = erro == null ? undefined : eRede(erro) ? "offline" : "erro";
   erros.set(contexto, atual);
   const detalhes = detalhesErros.get(contexto) ?? {};
   // HTTP pode trazer conteúdo do servidor; exibe só o código, nunca o corpo.
-  const motivo = erro instanceof ErroHttp ? `A nuvem recusou a operação (HTTP ${erro.status}). Tente sincronizar novamente.`
+  const motivo = erro instanceof ErroHttp && erro.status === 401 ? "Confira a sessão do RH antes de tentar novamente."
+    : erro instanceof ErroHttp ? `A nuvem recusou a operação (HTTP ${erro.status}). Tente sincronizar novamente.`
     : eRede(erro) ? "A conexão com a nuvem foi interrompida. Tente novamente quando ela voltar."
     : erro instanceof Error ? erro.message : "Não foi possível concluir esta operação.";
   detalhes[tipo] = erro == null ? undefined : `${etapa ?? (tipo === "leitura" ? "Leitura da nuvem" : "Envio para a nuvem")}: ${motivo}`;
@@ -95,7 +98,7 @@ function marcarErro(tipo: "leitura" | "envio", erro?: unknown, etapa?: string) {
 }
 export function detalheErroSync(): string | null {
   const detalhes = detalhesErros.get(contextoDoUsuario());
-  return detalhes?.leitura ?? detalhes?.envio ?? null;
+  return detalhes?.leitura ?? detalhes?.envio ?? detalhes?.configuracoes ?? detalhes?.leituraConfig ?? null;
 }
 const ouvintes = new Set<() => void>();
 export function statusSync(): StatusSync { return status; }
@@ -110,7 +113,9 @@ function recalcStatus() {
   if (temWindow && !navigator.onLine) return setStatus("offline");
   const falha = erros.get(contextoDoUsuario());
   if (falha?.leitura || falha?.envio) return setStatus(falha.leitura ?? falha.envio!);
-  setStatus(fila.length || lerMassa().length ? "pending" : "ok");
+  if (falha?.configuracoes && chavesSujasDaConfig().length) return setStatus(falha.configuracoes);
+  if (falha?.leituraConfig) return setStatus(falha.leituraConfig);
+  setStatus(fila.length || lerMassa().length || chavesSujasDaConfig().length ? "pending" : "ok");
 }
 
 // -------------------------------- fila --------------------------------------
@@ -118,7 +123,7 @@ function lerFila(): Acao[] { if (!temWindow) return []; try { return JSON.parse(
 function gravarFila(f: Acao[]) { if (!guardar(K_FILA, JSON.stringify(f))) throw new Error("Não foi possível guardar a fila de alterações. Libere espaço neste aparelho."); }
 const novaMutacao = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
 const mesma = (a: Acao, b: { colecao: string; id: string }) => a.colecao === b.colecao && a.id === b.id;
-export function pendentesSync(): number { return lerFila().filter((a) => !a.conflito).length + lerMassa().length; }
+export function pendentesSync(): number { return lerFila().filter((a) => !a.conflito).length + lerMassa().length + Number(chavesSujasDaConfig().length > 0); }
 export function conflitosSync(): Acao[] { return lerFila().filter((a) => a.conflito); }
 
 // ---- fila de envios em massa que falharam ----
@@ -201,7 +206,10 @@ async function chamar(action: string, payload: Record<string, unknown> = {}): Pr
       headers: { "content-type": "application/json", ...cabecalhoAuth() },
       body: JSON.stringify({ action, ...payload }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(erro => {
+      if (res.ok) throw erro;
+      return null;
+    });
     if (contexto !== contextoDoUsuario()) throw new SessaoAlterada("A sessão mudou.");
     if (!res.ok || data?.ok === false || data?.erro || data?.error) throw new ErroHttp(res.ok ? 422 : res.status, data?.erro || data?.error || "O servidor recusou a operação.");
     return data;
@@ -282,7 +290,10 @@ export async function trySync(): Promise<void> {
         if (e instanceof SessaoAlterada) return;
         marcarErro("envio", e);
         if (eRede(e)) { setStatus("offline"); return; } // para o ciclo; retenta no próximo gatilho
-        // Falha PERMANENTE (token errado, 403 de escopo, 500 do servidor): conta a
+        // Uma sessão expirada não invalida as edições. Pare o lote e não
+        // consuma tentativas de cada registro com a mesma credencial recusada.
+        if (e instanceof ErroHttp && e.status === 401) return;
+        // Falha persistente (403 de escopo, 500 do servidor): conta a
         // tentativa. Ao bater o limite, NÃO descarta em silêncio (era assim antes,
         // e a alteração do usuário sumia sem ninguém saber): move para a caixa de
         // falhas, que fica visível e pode ser retentada à mão.
@@ -500,7 +511,10 @@ export async function pull(somenteCadastros = false): Promise<void> {
         const r = (await chamar("rev")) as { rev?: number | null; porColecao?: Record<string, number> | null };
         revAtual = r?.rev ?? null;
         revPorColecao = r?.porColecao ?? null;
-      } catch (e) { if (e instanceof SessaoAlterada) throw e; revAtual = null; }
+      } catch (e) {
+        if (e instanceof SessaoAlterada || (e instanceof ErroHttp && [401, 403].includes(e.status))) throw e;
+        revAtual = null;
+      }
       if (revAtual !== null && conhecida.rev !== null && revAtual === conhecida.rev) { informar(); marcarErro("leitura"); recalcStatus(); return; }
       // Baixa SÓ as coleções cujo contador mudou. Antes qualquer alteração —
       // até um log de acesso — obrigava a rebaixar a base inteira.
@@ -943,7 +957,11 @@ export async function sincronizarAgora(): Promise<void> {
   const contexto = contextoDoUsuario();
   await trySync();
   if (contexto !== contextoDoUsuario()) throw new SessaoAlterada("A sessão mudou.");
+  if (navigator.onLine && chavesSujasDaConfig().length) await subirConfigSuja();
+  if (contexto !== contextoDoUsuario()) throw new SessaoAlterada("A sessão mudou.");
   await pull();
+  if (contexto !== contextoDoUsuario()) throw new SessaoAlterada("A sessão mudou.");
+  if (navigator.onLine && !erros.get(contexto)?.leitura) await puxarConfig();
   if (contexto !== contextoDoUsuario() || statusSync() !== "ok") throw new Error("A sincronização ainda não foi concluída. Confira as pendências e tente novamente.");
 }
 
@@ -962,6 +980,7 @@ let cfgTimer: ReturnType<typeof setTimeout> | null = null;
  * não engole nada — o ciclo de 20 s tenta de novo.
  */
 export function enviarConfigNuvem(): void {
+  recalcStatus();
   if (!syncHabilitado()) return;
   if (cfgTimer) clearTimeout(cfgTimer);
   const contexto = contextoDoUsuario();
@@ -975,58 +994,74 @@ async function subirConfigSuja(): Promise<void> {
   const tudo = obterConfig() as unknown as Record<string, unknown>;
   const patch: Record<string, unknown> = {};
   for (const k of chaves) patch[k] = tudo[k] ?? null;
+  const contexto = contextoDoUsuario();
   subindoCfg = true;
   try {
-    await chamar("setCfg", { patch });
+    const resposta = await chamar("setCfg", { patch });
+    if (contexto !== contextoDoUsuario()) return;
+    if (resposta?.ok !== true) throw new Error("A nuvem não confirmou o envio.");
     confirmarChavesEnviadas(patch as Partial<Config>);
-  } catch {
-    /* fica sujo; o ciclo tenta de novo */
+    marcarErro("configuracoes");
+  } catch (erro) {
+    if (contexto === contextoDoUsuario() && !(erro instanceof SessaoAlterada)) {
+      marcarErro("configuracoes", erro instanceof ErroHttp || eRede(erro) ? erro :
+        new Error("A nuvem não confirmou o envio. A alteração continua pendente."), "Envio de configurações");
+    }
   } finally {
     subindoCfg = false;
+    recalcStatus();
   }
 }
 async function puxarConfig(): Promise<void> {
   if (!syncHabilitado()) return;
+  const contexto = contextoDoUsuario();
   try {
     const r = (await chamar("getCfg")) as { config?: { config?: Record<string, unknown> } | Record<string, unknown> | null };
-    const c = ((r?.config as { config?: Record<string, unknown> })?.config ?? r?.config) as Record<string, unknown> | null;
+    if (contexto !== contextoDoUsuario()) return;
+    const c = r?.config && typeof r.config === "object" && "config" in r.config ? r.config.config : r?.config;
+    if (c !== null && (!c || typeof c !== "object" || Array.isArray(c))) throw new Error();
     // Entra por cima da local, menos nas chaves que mudaram aqui e ainda não subiram.
-    if (c && typeof c === "object" && !Array.isArray(c)) aplicarConfigDaNuvem(c as Partial<Config>);
-  } catch { /* offline ou sem config remota — segue com a local */ }
+    if (c) aplicarConfigDaNuvem(c as Partial<Config>);
+    marcarErro("leituraConfig");
+  } catch (erro) {
+    if (contexto === contextoDoUsuario() && !(erro instanceof SessaoAlterada)) {
+      marcarErro("leituraConfig", erro instanceof ErroHttp || eRede(erro) ? erro :
+        new Error("A configuração local foi mantida. Tente novamente."), "Leitura de configurações");
+    }
+  } finally {
+    recalcStatus();
+  }
 }
 
 // --------------------------- diagnóstico ------------------------------------
-// Transforma falha silenciosa em mensagem clara. Roda ping → list → grava/apaga
-// um registro de teste, e descreve o erro exato de cada etapa. É o que faltava
-// para enxergar por que a sincronização "não funciona" sem mexer no Supabase às cegas.
+// Só leitura. A primeira página não representa o total da base.
 export interface PassoDiag { etapa: string; ok: boolean; detalhe: string }
-function descreverErro(e: unknown): string {
-  if (e instanceof ErroHttp) {
-    if (e.status === 401) return "401 Não autorizado — sessão expirada ou sem perfil vinculado. Faça login novamente.";
-    if (e.status === 500) return `500 no servidor — falha na Edge Function/Postgres do Supabase. (${(e.message || "").slice(0, 140)})`;
-    if (e.status === 404) return "404 — a Edge Function \"sync\" não foi publicada (confira o deploy no Supabase).";
-    return `HTTP ${e.status} — ${(e.message || "").slice(0, 140)}`;
-  }
-  return "Sem resposta do servidor — offline, função fora do ar ou endereço do Supabase errado.";
-}
 export async function diagnosticar(): Promise<PassoDiag[]> {
-  const out: PassoDiag[] = [];
-  out.push({ etapa: "Modo", ok: MODO_JWT, detalhe: MODO_JWT ? (tokenAtual() ? "Login real — logado" : "Login real — sem crachá (faça login)") : "Supabase não configurado neste build (faltam VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY)." });
-  if (!MODO_JWT || !tokenAtual()) return out;
-  try { const r = await chamar("ping"); out.push({ etapa: "Conexão (ping)", ok: !!r?.ok, detalhe: r?.ok ? "Servidor respondeu OK" : JSON.stringify(r).slice(0, 140) }); }
-  catch (e) { out.push({ etapa: "Conexão (ping)", ok: false, detalhe: descreverErro(e) }); return out; }
-  try { const r = await chamar("list", {}); out.push({ etapa: "Leitura (list)", ok: true, detalhe: `${r?.total ?? 0} registro(s) na nuvem` }); }
-  catch (e) { out.push({ etapa: "Leitura (list)", ok: false, detalhe: descreverErro(e) }); return out; }
+  const conectado = MODO_JWT && !!tokenAtual();
+  const out: PassoDiag[] = [{ etapa: "Acesso", ok: conectado, detalhe: conectado
+    ? "Sessão presente neste aparelho." : MODO_JWT ? "Entre no RH para consultar." : "Nuvem não configurada." }];
+  if (!conectado) return out;
+  let etapa = "Conexão";
+  const contexto = contextoDoUsuario();
   try {
-    const id = `diag_${Math.random().toString(36).slice(2, 10)}`;
-    await chamar("upsert", { colecao: "_diagnostico", registro: { id, atualizadoEm: new Date().toISOString() } });
-    await chamar("delete", { colecao: "_diagnostico", id });
-    out.push({ etapa: "Gravação (ida e volta)", ok: true, detalhe: "Gravou e apagou um registro de teste na nuvem" });
-  } catch (e) { out.push({ etapa: "Gravação (ida e volta)", ok: false, detalhe: descreverErro(e) }); }
+    if ((await chamar("ping"))?.ok !== true) throw new Error();
+    out.push({ etapa, ok: true, detalhe: "Servidor respondeu." });
+    etapa = "Leitura";
+    if (contexto !== contextoDoUsuario()) throw new SessaoAlterada();
+    const r = await chamar("list", { colecoes: ["colaboradores"] });
+    if (!Array.isArray(r?.registros) || r.registros.some((item: Envelope) =>
+      item?.colecao !== "colaboradores" || !item.registro?.id)) throw new Error();
+    const n = r.registros.length;
+    const outras = r.nextAfter != null || r.nextOffset != null;
+    out.push({ etapa, ok: true, detalhe: `${n} registro${n === 1 ? "" : "s"} na primeira página de colaboradores.${outras ? " Há outras páginas." : ""}` });
+  } catch (e) {
+    out.push({ etapa, ok: false, detalhe: e instanceof SessaoAlterada ? "A sessão mudou. Repita o diagnóstico."
+      : e instanceof ErroHttp ? falhaFinanceira(e) : eRede(e) || (e instanceof Error && e.name === "TimeoutError")
+        ? "Sem resposta. Confira a conexão e tente novamente." : "Resposta incompleta. Tente novamente." });
+  }
   return out;
 }
 
-// --------------------------- gatilhos ---------------------------------------
 // Tempo real, na prática:
 //  • ENVIO é imediato — cada alteração do usuário chama enfileirar()→trySync() na
 //    hora (hook abaixo), então o que você edita sobe assim que é salvo.

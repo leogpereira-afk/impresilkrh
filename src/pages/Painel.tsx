@@ -510,8 +510,8 @@ export default function Painel() {
         <Link className="rh-pendencia" to="/sst"><strong>{docsAlerta.length}</strong> documento(s) com prazo</Link>
         <Link className="rh-pendencia" to="/sst?aba=exames"><strong>{semExame}</strong> sem exame ocupacional</Link>
         {feriasComPrazoEncerrado > 0 && <Link className="rh-pendencia" to="/ferias"><strong>{feriasComPrazoEncerrado}</strong> com prazo de férias encerrado a conferir</Link>}
-        {avisosSemData > 0 && <Link className="rh-pendencia" to="/colaboradores"><strong>{avisosSemData}</strong> aviso(s) com data a confirmar</Link>}
-        {avisosVencidos > 0 && <Link className="rh-pendencia" to="/colaboradores"><strong>{avisosVencidos}</strong> aviso(s) com prazo vencido</Link>}
+        {avisosSemData > 0 && <Link className="rh-pendencia" to="/colaboradores?status=aviso"><strong>{avisosSemData}</strong> aviso(s) com data a confirmar</Link>}
+        {avisosVencidos > 0 && <Link className="rh-pendencia" to="/colaboradores?status=aviso"><strong>{avisosVencidos}</strong> aviso(s) com prazo vencido</Link>}
         {desligamentosPendentes > 0 && <Link className="rh-pendencia" to="/integracao?aba=desligamento"><strong>{desligamentosPendentes}</strong> desligamento(s) a conferir</Link>}
         <Link className="rh-pendencia" to="/sst?aba=certificacoes">
           {semRegistroNr ? "NRs sem registro" : <><strong>{nrsAlerta.length}</strong> NR(s) com prazo</>}
@@ -635,9 +635,9 @@ export default function Painel() {
 
       <section aria-label="Pessoas"><h2 className="mb-2 text-sm font-semibold">Pessoas</h2><div className="rh-stats">
         <StatCard
-          label="Pessoas na empresa" value={ativos.length} icon={<Users className="h-5 w-5" />} accent="brand" hint="Quadro atual · inclui experiência e freelancer configurados como ativos"
+          label="Pessoas na empresa" value={equipeAtual.length} icon={<Users className="h-5 w-5" />} accent="brand" hint={`${ativos.length} com status considerado ativo`}
           title="Ver quem está no quadro"
-          onClick={() => drill.abrir("Pessoas na empresa", ativos, "Colaboradores que contam no quadro")}
+          onClick={() => drill.abrir("Pessoas na empresa", equipeAtual, "Quadro atual, incluindo afastados e pessoas em aviso prévio")}
         />
         <StatCard
           label="Admissões no período" value={admissoesPeriodo} icon={<TrendingUp className="h-5 w-5" />} accent="green" hint={rotuloPeriodo}

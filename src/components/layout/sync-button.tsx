@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { DadosControls } from "./dados-controls";
 import {
-  statusSync, assinarSync, syncHabilitado, syncConfigurado, pendentesSync,
+  statusSync, assinarSync, syncHabilitado, configSync, pendentesSync,
   conflitosSync, ligarSync, desligarSync, testarConexao, sincronizarAgora,
   enviarTudo, aceitarServidor, sobrescreverServidor, diagnosticar,
   apagarColecoes, falhasSync, retentarFalhas, limparFalhas, previaEnviarTudo, limparLapides,
@@ -40,13 +40,14 @@ export function SyncButton() {
   const [tick, setTick] = useState(0);
   const recarregar = () => setTick((n) => n + 1);
 
-  const configurado = syncConfigurado();
+  const { configurado, desligado } = configSync();
   const ligado = syncHabilitado();
   const pendentes = pendentesSync();
   const conflitos = conflitosSync();
   const falhas = falhasSync();
   const detalheErro = detalheErroSync();
-  const vis = VISUAL[status];
+  const aguardandoSessao = configurado && !ligado && !desligado;
+  const vis = aguardandoSessao ? { ...VISUAL.pending, rotulo: "Aguardando sessão da nuvem" } : VISUAL[status];
 
   const [ocupado, setOcupado] = useState(false);
   const [diag, setDiag] = useState<PassoDiag[] | null>(null);
@@ -158,7 +159,8 @@ export function SyncButton() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-brand-ink">{vis.rotulo}</p>
               <p className="text-xs text-slate-500">
-                {configurado ? (ligado ? `${pendentes} pendência(s)` : "Desligada neste computador.") : "Faça login para sincronizar."}
+                {aguardandoSessao ? "Confira o acesso ao RH. As alterações pendentes ficam neste aparelho."
+                  : ligado ? `${pendentes} pendência(s)` : desligado ? "Desligada neste computador." : "Nuvem não configurada."}
               </p>
             </div>
             {ligado && (
@@ -232,6 +234,7 @@ export function SyncButton() {
             <button onClick={rodarDiag} disabled={ocupado} className="btn-outline w-full justify-center disabled:opacity-50">
               {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Stethoscope className="h-4 w-4" />} Diagnóstico da sincronização
             </button>
+            <p className="text-xs text-slate-600">Verifica a conexão e a leitura do RH sem alterar dados.</p>
             {diag && (
               <ul className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
                 {diag.map((p, i) => (
@@ -248,7 +251,7 @@ export function SyncButton() {
           <details className="rounded-xl border border-slate-200">
             <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-800">Mais opções</summary>
             <div className="space-y-3 border-t border-slate-100 p-4">
-              {configurado && (
+              {configurado && !aguardandoSessao && (
                 <>
                   <button onClick={enviarOficial} disabled={ocupado} className="btn-outline w-full justify-center disabled:opacity-50">
                     {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar tudo (computador oficial)

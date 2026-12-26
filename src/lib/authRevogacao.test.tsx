@@ -28,3 +28,16 @@ it('revogação remota remove o sino na sessão aberta, antes de outra renderiza
  expect(obterSessao()).toBeNull();
  } finally {act(()=>root.unmount());el.remove();sair();localStorage.clear();}
 });
+
+it("não reaproveita sessão vencida durante a renovação e retoma com a nova confirmação", async () => {
+  const { tokenAtual } = await import("./auth");
+  fake.ativo = true;
+  entrar("ADMIN_RH","comercial-ficticio");
+  try {
+    const agora = Math.floor(Date.now()/1000);
+    fake.auth!("SIGNED_IN", { access_token: "anterior", expires_at: agora-1, user: { id: "auth-ficticio" } });
+    expect(tokenAtual()).toBeNull();
+    fake.auth!("TOKEN_REFRESHED", { access_token: "novo", expires_at: agora+120, user: { id: "auth-ficticio" } });
+    expect(tokenAtual()).toBe("novo");
+  } finally { sair(); localStorage.clear(); }
+});

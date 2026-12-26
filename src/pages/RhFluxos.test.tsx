@@ -1,7 +1,8 @@
 // Apenas pessoas e documentos fictícios. Store real, sem rede produtiva.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
+import Desempenho from './Desempenho';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import type { Colaborador } from '@/data/types';
 const estado = vi.hoisted(() => ({ sessao: { perfil: 'ADMIN_RH', colaboradorId: 'rh-ficticio' } }));
@@ -106,4 +107,41 @@ it('permite trocar feedback corretivo por positivo antes de salvar a preparaçã
  expect(obter('feedbacks')).toHaveLength(1);
  expect(obter('feedbacks')[0].tipo).toBe('Reconhecimento');
  expect(obter('feedbacks')[0].roteiro).toContain('Reconhecer a colaboração');
+});
+
+it.each(["Feedbacks", "Pesquisas e Dinâmicas"])("permite voltar ao Desempenho depois de %s mesmo com preferência antiga", async rotulo => {
+  sessionStorage.setItem("tabs:desempenho","feedbacks");
+  await act(async () => root.render(<MemoryRouter initialEntries={["/desempenho"]}>
+    <Routes>
+      <Route path="/desempenho" element={<Desempenho/>}/>
+      <Route path="/nps" element={<Link to="/desempenho">Voltar ao desempenho</Link>}/>
+    </Routes>
+  </MemoryRouter>));
+  expect(el.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe("9-Box");
+  await click("PDI");
+  await click(rotulo);
+  const voltar = el.querySelector<HTMLAnchorElement>('a[href="/desempenho"]');
+  expect(voltar).toBeTruthy();
+  await act(async () => voltar!.click());
+  expect(el.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe("PDI");
+});
+
+it.each(['Painel','Relatorios'])('%s apresenta o quadro atual com afastados e mantém os ativos separados',async(pagina)=>{
+ const {default:Tela}=pagina==='Painel'?await import('./Painel'):await import('./Relatorios');
+ definirColecao('status',[{id:'ativo',nome:'Ativo',contaComoAtivo:true},{id:'afastado',nome:'Afastado',contaComoAtivo:false}] as never);
+ definirColecao('colaboradores',[
+  {id:'ativo-ficticio',nome:'Ativo Fictício',statusId:'ativo'},
+  {id:'afastado-ficticio',nome:'Afastado Fictício',statusId:'afastado'},
+  {id:'saiu-ficticio',nome:'Saiu Fictício',statusId:'ativo',dataDesligamento:'2020-03-01'},
+  {id:'direcao-ficticia',nome:'Direção Fictícia',statusId:'ativo',ehDirecao:true},
+ ] as Colaborador[]);
+ await act(async()=>root.render(<MemoryRouter><Tela/></MemoryRouter>));
+ const card=[...el.querySelectorAll('button')].find(b=>b.textContent?.includes('Pessoas na empresa'));
+ expect(card?.textContent).toContain('Pessoas na empresa2');
+ expect(card?.textContent).toContain('1 com status considerado ativo');
+ await act(async()=>card!.click());
+ const detalhe=document.querySelector('[role="dialog"]')?.textContent;
+ expect(detalhe).toContain('Afastado Fictício');
+ expect(detalhe).not.toContain('Saiu Fictício');
+ expect(detalhe).not.toContain('Direção Fictícia');
 });

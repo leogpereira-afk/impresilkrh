@@ -9,7 +9,7 @@ import { ConferenciaAno } from "@/components/custos/conferencia-ano";
 import { competenciasDoAno } from "@/lib/conferenciaSincronizacao";
 import { respostaDoHistorico } from "@/lib/historicoMubiPrevia";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Wallet,
   Users,
@@ -208,6 +208,8 @@ export default function Custos() {
   // mandar abrir Sincronização ou Custo Global antes de rolar até o alvo.
   const [abaSalva, setAba] = useAbaNaUrl("custos:aba", ABAS, "gestao");
   const [parametros] = useSearchParams();
+  const localizacao = useLocation();
+  const visaoInicial = parametros.get("aba") === "gestao" ? parametros.get("visao") : null;
   const aba = (abaSalva === "sync" && parametros.get("aba") !== "sync") ||
     (abaSalva === "societarias" && !ehMaster(sessao)) ? "gestao" : abaSalva;
   const [reuniao, setReuniao] = useState(false);
@@ -486,6 +488,7 @@ export default function Custos() {
       const r = await buscarPlanoCompleto(compUpload, (pag, tot) =>
         setBuscandoPlano(tot > 1 ? `Consultando o Mubisys… página ${pag}/${tot}` : "Consultando o Mubisys…"),
       );
+      if (r.incompleta) throw new Error("O plano veio incompleto. Confira o período e consulte novamente antes de importar.");
       if (r.contas.length === 0) {
         toast(`O ERP não tem título nenhum vencendo em ${compLabelLongo(compUpload)}.`, "erro");
         return;
@@ -1762,7 +1765,7 @@ export default function Custos() {
       {aba === "gestao" ? (
         !sessaoFinanceira ? <p role="status">A consulta gerencial exige acesso do RH.</p> :
         !compAtiva || !competencias.length ? <EmptyState title={tituloVazio} description={textoVazio}/> :
-        <GestaoCustos verAdicionais={sessao?.perfil==="ADMIN_RH"} key={sessaoFinanceira} fonte={fonteGestao} comp={compAtiva} competencias={competencias}
+        <GestaoCustos verAdicionais={sessao?.perfil==="ADMIN_RH"} key={sessaoFinanceira + ":" + localizacao.key} visaoInicial={visaoInicial} fonte={fonteGestao} comp={compAtiva} competencias={competencias}
           escolher={setComp} sessao={sessaoFinanceira} esperada={esperada} hoje={hojeFolha}
           historico={historicoEquipe} rodada={rodadaDoMes} leitura={leitura.estado} falha={semSituacao}
           plano={infoDoMes(compAtiva).plano} abrirAba={setAba} reuniao={reuniao} aoOcultar={setReuniao}

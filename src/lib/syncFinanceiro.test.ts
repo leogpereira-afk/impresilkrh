@@ -114,3 +114,52 @@ it("revisão local sem coleções não autoriza mostrar zero ou ignorar a lista"
   expect(store.obter("pagamentos")).toHaveLength(1);
   expect(sync.leituraFinanceira().estado).toBe("pronta");
 });
+
+it("diagnóstico só consulta e valida a leitura sem afirmar um total inexistente", async () => {
+  const { sync } = await iniciar();
+  const chamadas: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    const { action } = JSON.parse(init.body); chamadas.push(action);
+    if (action === "list") return pagina("colaboradores", "mais");
+    return resp({ ok: true });
+  }));
+  const resultado = await sync.diagnosticar();
+  expect(chamadas).toEqual(["ping", "list"]);
+  expect(resultado.every(p => p.ok)).toBe(true);
+  expect(resultado[resultado.length - 1]?.detalhe).toContain("1 registro");
+  expect(resultado[resultado.length - 1]?.detalhe).toContain("página");
+});
+
+it("diagnóstico reconhece resposta de leitura incompleta", async () => {
+  const { sync } = await iniciar();
+  vi.stubGlobal("fetch", vi.fn(async () => resp({ ok: true })));
+  const resultado = await sync.diagnosticar();
+  expect(resultado[resultado.length - 1]?.ok).toBe(false);
+});
+
+it("uma recusa de sessão na consulta de revisão interrompe a leitura antes da lista", async () => {
+  const { sync } = await iniciar();
+  const f = vi.fn(async () => resp({ erro: "recusada" }, 401));
+  vi.stubGlobal("fetch", f);
+  await sync.pull();
+  expect(f).toHaveBeenCalledTimes(1);
+  expect(sync.statusSync()).toBe("erro");
+  expect(sync.leituraFinanceira().motivo).toContain("sessão");
+});
+
+it("preserva a fila sem esgotar tentativas enquanto a sessão está recusada", async () => {
+  const { sync, store } = await iniciar();
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  store.criarEm("tarefas", { id: "teste-um", titulo: "Exemplo 1" });
+  store.criarEm("tarefas", { id: "teste-dois", titulo: "Exemplo 2" });
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const f = vi.fn(async () => resp({ erro: "sessão" }, 401));
+  vi.stubGlobal("fetch", f);
+  for (let i=0;i<26;i++) await sync.trySync();
+  expect(f).toHaveBeenCalledTimes(26);
+  expect(sync.pendentesSync()).toBe(2);
+  expect(sync.falhasSync()).toHaveLength(0);
+  vi.stubGlobal("fetch", vi.fn(async () => resp({ ok:true, versao:1 })));
+  await sync.trySync();
+  expect(sync.pendentesSync()).toBe(0);
+});

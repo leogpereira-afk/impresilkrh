@@ -348,7 +348,7 @@ export default function Freelancers() {
                             <button className="btn-ghost h-8 px-2" onClick={() => abrirForm({ ...f })}>
                               <Pencil className="h-3.5 w-3.5" /> Editar
                             </button>
-                            <button className="btn-ghost h-8 px-2 text-red-600" onClick={() => setApagando(f)}>
+                            <button type="button" className="btn-ghost h-8 px-2 text-red-600" aria-label={`Excluir contrato de ${f.nome}`} title="Excluir contrato" onClick={() => setApagando(f)}>
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </td>

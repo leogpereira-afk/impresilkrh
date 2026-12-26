@@ -1497,7 +1497,7 @@ function ModalPontoManual({
                         {x.extrasMin ? `+${minParaHora(x.extrasMin)}` : x.faltasMin ? `-${minParaHora(x.faltasMin)}` : "—"}
                       </td>
                       <td className="td text-right">
-                        <button className="btn-ghost p-1 text-red-500" onClick={() => setDias(dias.filter((y) => y.data !== x.data))}><Trash2 className="h-3.5 w-3.5" /></button>
+                        <button type="button" aria-label={`Remover dia ${x.data}`} title="Remover dia" className="btn-ghost p-1 text-red-500" onClick={() => setDias(dias.filter((y) => y.data !== x.data))}><Trash2 className="h-3.5 w-3.5" /></button>
                       </td>
                     </tr>
                   ))}

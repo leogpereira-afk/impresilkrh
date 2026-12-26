@@ -77,3 +77,38 @@ it("chave que mudou de novo durante o envio continua suja", async () => {
   dados.confirmarChavesEnviadas({ empresaCidade: "A" } as never);
   expect(dados.chavesSujasDaConfig()).toEqual([]);
 });
+
+it("mostra configurações pendentes até a confirmação, inclusive na tentativa manual", async () => {
+  servidor(true);
+  const { dados, sync } = await preparar();
+  dados.salvarConfig({ empresaCidade: "Cidade fictícia" });
+  sync.enviarConfigNuvem();
+  await vi.advanceTimersByTimeAsync(1600);
+  expect(sync.pendentesSync()).toBe(1);
+  expect(sync.statusSync()).not.toBe("ok");
+  expect(sync.detalheErroSync()).toContain("configurações");
+  const chamadas = servidor();
+  await sync.sincronizarAgora();
+  expect(chamadas.some(p => p.action === "setCfg")).toBe(true);
+  expect(sync.pendentesSync()).toBe(0);
+  expect(sync.statusSync()).toBe("ok");
+  expect(sync.detalheErroSync()).toBeNull();
+});
+
+it("não anuncia sucesso quando só a leitura das configurações falha e se recupera ao tentar de novo", async () => {
+  servidor();
+  const { sync } = await preparar();
+  await vi.advanceTimersByTimeAsync(10);
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    const { action } = JSON.parse(String(init?.body));
+    return action === "getCfg" ? new Response("conteúdo privado", { status: 500 }) :
+      resposta({ ok: true, registros: [], rev: 1 });
+  }));
+  await expect(sync.sincronizarAgora()).rejects.toThrow();
+  expect(sync.detalheErroSync()).toContain("Leitura de configurações");
+  expect(sync.detalheErroSync()).not.toContain("privado");
+  servidor();
+  await sync.sincronizarAgora();
+  expect(sync.statusSync()).toBe("ok");
+  expect(sync.detalheErroSync()).toBeNull();
+});

@@ -306,13 +306,14 @@ export default function Relatorios() {
       esc(`Gerado em ${new Date().toLocaleString("pt-BR")}`),
       "",
       ["Indicador", "Valor"].map(esc).join(";"),
-      ["Pessoas na empresa", indicadores.headcount].map(esc).join(";"),
+      ["Pessoas na empresa", equipeAtual.length].map(esc).join(";"),
+      ["Com status considerado ativo", indicadores.headcount].map(esc).join(";"),
       `${esc("Salários cadastrados hoje (R$)")};${num(indicadores.folha)}`,
       `${esc("Salário cadastral médio (R$)")};${num(indicadores.custoMedio)}`,
       ["Desligamentos (12 meses)", indicadores.desligamentos12m].map(esc).join(";"),
       `${esc("Turnover (%)")};${num(indicadores.turnover * 100)}`,
       "",
-      ["Área", "Pessoas", "Salários cadastrados (R$)", "Salário cadastral médio (R$)"].map(esc).join(";"),
+      ["Área", "Pessoas com status considerado ativo", "Salários cadastrados (R$)", "Salário cadastral médio (R$)"].map(esc).join(";"),
       ...porArea.map((a) => `${esc(a.nome)};${esc(a.headcount)};${num(a.folha)};${num(a.custoMedio)}`),
       "",
       ["Movimentação no período", "Quantidade"].map(esc).join(";"),
@@ -425,7 +426,7 @@ export default function Relatorios() {
 
   // Mesma população do módulo Desempenho (não-inativos, fora da direção),
   // para a média por setor bater exatamente entre as duas telas.
-  const baseDesemp = useMemo(
+  const equipeAtual = useMemo(
     () => d.colaboradores.filter((c) => !c.ehDirecao && noQuadro(c)),
     [d.colaboradores],
   );
@@ -447,7 +448,7 @@ export default function Relatorios() {
     const linhas = d.areas
       .filter((a) => a.id !== "direcao")
       .map((a) => {
-        const colabs = baseDesemp.filter((c) => c.areaId === a.id);
+        const colabs = equipeAtual.filter((c) => c.areaId === a.id);
         const notasA = colabs.map((c) => atual.get(c.id)).filter((n): n is number => n != null);
         const notasP = anterior ? colabs.map((c) => anterior.get(c.id)).filter((n): n is number => n != null) : [];
         return {
@@ -467,14 +468,14 @@ export default function Relatorios() {
     const mediaGeral = media(todas);
     const focoId = linhas.find((l) => l.media != null)?.id;
     return { linhas, mediaGeral, temAnterior: !!cicloAnterior, focoId };
-  }, [avaliacoes, baseDesemp, d.areas, cicloAtual, cicloAnterior]);
+  }, [avaliacoes, equipeAtual, d.areas, cicloAtual, cicloAnterior]);
 
   const drillDesempSetor = useCallback(
     (areaId: string, nome: string, media: number | null) => {
-      const lista = baseDesemp.filter((c) => c.areaId === areaId);
+      const lista = equipeAtual.filter((c) => c.areaId === areaId);
       drill.abrir(`Desempenho — ${nome}`, lista, media != null ? `Média ${media.toFixed(1)} · ${lista.length} colaborador(es)` : `${lista.length} colaborador(es) · sem notas`);
     },
-    [baseDesemp, drill],
+    [equipeAtual, drill],
   );
 
   // -- Clima (humor) por setor: setores com mais gente desmotivada no topo --
@@ -659,16 +660,16 @@ export default function Relatorios() {
       <div className="rh-stats">
         <StatCard
           label="Pessoas na empresa"
-          value={indicadores.headcount}
+          value={equipeAtual.length}
           icon={<Users className="h-5 w-5" />}
           accent="brand"
-          hint="Colaboradores que contam no quadro"
-          title="Ver os colaboradores do quadro ativo"
+          hint={`${ativos.length} com status considerado ativo`}
+          title="Ver quem está no quadro"
           onClick={() =>
             drill.abrir(
               "Pessoas na empresa",
-              ativos,
-              `${ativos.length} colaborador(es) no quadro`,
+              equipeAtual,
+              "Quadro atual, incluindo afastados e pessoas em aviso prévio",
             )
           }
         />
@@ -819,7 +820,7 @@ export default function Relatorios() {
         <Card className={grupoRelatorio !== "todos" && grupoRelatorio !== "financeiro" ? "hidden" : ""}>
           <CardHeader
             title="Salários cadastrados por área"
-            subtitle="Quadro e salários do cadastro atual"
+            subtitle="Pessoas com status considerado ativo e salários do cadastro atual"
             icon={<Building2 className="h-[18px] w-[18px]" />}
           />
           <CardBody className="p-0">

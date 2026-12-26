@@ -106,6 +106,8 @@ if (temWindow && supabase) {
 
 // Token guardado, se ainda válido (o supabase-js já cuida do refresh sozinho).
 export function tokenAtual(): string | null {
+  // Ao voltar à aba, o foco pode disparar antes da renovação do Supabase.
+  if (sessaoAtual?.expires_at != null && sessaoAtual.expires_at * 1000 <= Date.now()) return null;
   return sessaoAtual?.access_token && obterSessao() ? sessaoAtual.access_token : null;
 }
 
@@ -223,6 +225,7 @@ export function logadoNoServidor(): boolean { return MODO_JWT && !!tokenAtual();
 // ------- provisionamento (somente RH; via Edge Function admin-users) -------
 async function chamarAdmin(action: string, payload: Record<string, unknown> = {}): Promise<any> {
   const t = tokenAtual();
+  if (!t) throw new Error("Confira a sessão do RH antes de administrar os acessos.");
   const res = await fetch(FN_ADMIN_USERS, {
     method: "POST",
     headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) },

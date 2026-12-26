@@ -93,3 +93,17 @@ it('oferece destinos de abas e quadro somente para módulos permitidos', () => {
   expect(destinosDaBusca(TELAS,true).some(x=>x.href.includes('societarias'))).toBe(true);
   expect(destinosDaBusca(TELAS.filter(t=>t.href!='/custos')).some(x=>x.href.startsWith('/custos'))).toBe(false);
 });
+
+it("encontra os avisos e as visões financeiras atuais sem ampliar o menu", () => {
+  const rotas = destinosDaBusca(TELAS);
+  for (const [termo, href] of [
+    ["aviso prévio", "/colaboradores?status=aviso"],
+    ["painel de gestão", "/custos?aba=gestao&visao=resumo"],
+    ["por setor", "/custos?aba=gestao&visao=setores"],
+    ["13º", "/custos?aba=gestao&visao=pessoas"],
+    ["décimo terceiro", "/custos?aba=gestao&visao=pessoas"],
+    ["auditoria financeira", "/custos?aba=gestao&visao=auditoria"],
+    ["caixa e folha", "/custos?aba=global"],
+  ]) expect(buscarTelas(rotas, termo)[0]?.href, termo).toBe(href);
+  expect(destinosDaBusca([])).toEqual([]);
+});

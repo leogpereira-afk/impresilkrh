@@ -38,6 +38,7 @@ export interface RespostaPlanoMubi {
   paginas: number;
   pagina?: number;
   temMais?: boolean;
+  paginacaoInferida?: boolean;
   truncado: boolean;
   contas: ContaMubi[];
   /** Contas 2.14 que o servidor cortou (só contagem; nunca vem valor). */
@@ -57,18 +58,35 @@ export async function buscarPlanoMubi(competencia: string, page?: number): Promi
   const token = sessao?.session?.access_token;
   if (!token) throw new Error("Faça login novamente para buscar do Mubisys.");
 
-  const r = await fetch(FN_MUBI_PAGAMENTOS, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ competencia, escopo: "plano", ...(page ? { page } : {}) }),
-  });
-  const corpo = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(corpo?.erro || `Falha ao consultar o Mubisys (${r.status}).`);
-  const resp = corpo as RespostaPlanoMubi;
-  // Uma função ANTIGA no ar ignora `escopo` e devolve a folha de pessoal — que
-  // não tem `contas`. Gravar isso apagaria o plano do mês com um objeto vazio.
-  if (!Array.isArray(resp?.contas)) {
-    throw new Error("A função do Mubisys no servidor ainda não sabe trazer o plano de contas. Publique a versão nova e tente de novo.");
+  const controle = new AbortController();
+  const limite = setTimeout(() => controle.abort(), 90000);
+  let resp: RespostaPlanoMubi;
+  try {
+    const r = await fetch(FN_MUBI_PAGAMENTOS, {
+      method: "POST", signal: controle.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ competencia, escopo: "plano", ...(page ? { page } : {}) }),
+    });
+    if (!r.ok) throw new Error([401, 403].includes(r.status)
+      ? "Confira o acesso ao RH para consultar o Mubisys."
+      : `Falha ao consultar o plano do Mubisys (${r.status}).`);
+    resp = await r.json();
+  } catch (erro) {
+    if (controle.signal.aborted || erro instanceof TypeError || erro instanceof SyntaxError)
+      throw new Error("Não foi possível ler o plano do Mubisys. Confira a conexão e tente novamente.");
+    throw erro;
+  } finally {
+    clearTimeout(limite);
+  }
+  if (!Array.isArray(resp?.contas) || resp.competencia !== competencia || resp.truncado !== false ||
+      !Number.isInteger(resp.paginas) || resp.paginas < 1 ||
+      !Number.isSafeInteger(resp.totalTitulosNoMes) || resp.totalTitulosNoMes < 0 ||
+      (page !== undefined && (resp.pagina !== page || typeof resp.temMais !== "boolean" ||
+        (resp.paginacaoInferida ? resp.temMais !== (resp.totalTitulosNoMes > 0) :
+          page > resp.paginas || resp.temMais !== (page < resp.paginas)))) ||
+      resp.contas.some(c => !c || typeof c.codigo !== "string" || !c.codigo.trim() ||
+        typeof c.nome !== "string" || !Number.isFinite(c.valor) || !Number.isSafeInteger(c.quantos) || c.quantos < 0)) {
+    throw new Error("O Mubisys devolveu um plano incompleto ou de outro período. Consulte o mês novamente.");
   }
   return resp;
 }
@@ -142,10 +160,16 @@ export async function buscarPlanoCompleto(
   let pagina = 1;
   let totalPaginas = 1;
   let incompleta = false;
+  let totalDeclarado: number | undefined;
 
   for (;;) {
     if (cancelado?.()) { incompleta = true; break; }
     const r = await buscarPlanoMubi(competencia, pagina);
+    if (!r.paginacaoInferida) {
+      if (totalDeclarado !== undefined && totalDeclarado !== r.paginas)
+        throw new Error("O número de páginas mudou durante a consulta. Consulte o mês novamente.");
+      totalDeclarado = r.paginas;
+    }
     paginas.push(r.contas);
     titulos += r.totalTitulosNoMes || 0;
     societariasOmitidas += r.societariasOmitidas?.titulos ?? 0;
