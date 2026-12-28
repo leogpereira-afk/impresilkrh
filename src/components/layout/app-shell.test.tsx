@@ -61,6 +61,30 @@ describe("AppShell — a barra lateral sobrevive ao redesenho", () => {
     window.localStorage.clear();
   });
 
+  it("só oferece atalhos que estão no menu do perfil atual", () => {
+    const caminhos = (seletor: string) => [...container.querySelectorAll(seletor)].map(a => a.getAttribute("href"));
+    const atalhos = () => caminhos(".imp-atalhos a");
+    expect(atalhos()).toEqual(["/painel", "/colaboradores", "/calendario", "/ponto"]);
+    act(() => entrar("COLABORADOR", "2"));
+    expect(atalhos()).toContain("/meu-perfil");
+    expect(atalhos()).not.toContain("/colaboradores");
+    for (const url of atalhos()) expect(caminhos("#menu-rh a")).toContain(url);
+  });
+
+  it("Mais abre o menu, Escape devolve o foco e o conteúdo volta a responder", () => {
+    const mais = container.querySelector<HTMLButtonElement>(".imp-atalhos button")!;
+    const corpo = container.querySelector<HTMLElement>("#rh-corpo")!;
+    mais.focus();
+    act(() => mais.click());
+    expect(mais.getAttribute("aria-expanded")).toBe("true");
+    expect(corpo.inert).toBe(true);
+    expect(document.activeElement).toBe(container.querySelector('[aria-label="Fechar menu"]'));
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(mais.getAttribute("aria-expanded")).toBe("false");
+    expect(corpo.inert).toBe(false);
+    expect(document.activeElement).toBe(mais);
+  });
+
   it("monta e mostra o menu", () => {
     // Se o AppShell tivesse quebrado no refactor, o app inteiro seria uma tela
     // branca — este caso é o alarme para isso.

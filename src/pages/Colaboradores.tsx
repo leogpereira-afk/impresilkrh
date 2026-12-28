@@ -216,8 +216,15 @@ export default function Colaboradores() {
     try { const anterior = JSON.parse(sessionStorage.getItem(chaveVista) || "{}"); sessionStorage.setItem(chaveVista, JSON.stringify({ ...anterior, busca, inativos: mostrarInativos, chips: [...chips] })); } catch { /* filtro segue funcionando sem armazenamento */ }
   }, [chaveVista, busca, mostrarInativos, chips]);
   useEffect(() => {
-    if (typeof vistaInicial.scroll === "number") requestAnimationFrame(() => window.scrollTo(0, vistaInicial.scroll!));
-    return () => { try { const anterior = JSON.parse(sessionStorage.getItem(chaveVista) || "{}"); sessionStorage.setItem(chaveVista, JSON.stringify({ ...anterior, scroll: window.scrollY })); } catch { /* preferência local */ } };
+    const area = document.getElementById("conteudo-rh") ?? document.scrollingElement;
+    let posicao = vistaInicial.scroll ?? 0;
+    const lembrar = () => { posicao = area?.scrollTop ?? 0; };
+    area?.addEventListener("scroll", lembrar, { passive: true });
+    const quadro = requestAnimationFrame(() => area?.scrollTo(0, posicao));
+    return () => {
+      cancelAnimationFrame(quadro);
+      area?.removeEventListener("scroll", lembrar);
+      try { const anterior = JSON.parse(sessionStorage.getItem(chaveVista) || "{}"); sessionStorage.setItem(chaveVista, JSON.stringify({ ...anterior, scroll: posicao })); } catch { /* preferência local */ } };
   }, [chaveVista, vistaInicial]);
   // Sanfonas: primeira área aberta por padrão; subáreas começam fechadas.
   const [areasAbertas, setAreasAbertas] = useState<Set<string>>(

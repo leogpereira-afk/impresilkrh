@@ -9,7 +9,7 @@ import {
   ShieldCheck, Palmtree, ClipboardList, HardHat, BarChart3, FileSignature,
   Megaphone, Briefcase, SlidersHorizontal, Menu, X, LogOut, Clock, Send, GraduationCap, Lock, Coins, Brain, CalendarDays, MessageSquare,
   Sun, Moon, ChevronRight, Search,
-  Printer, MoreHorizontal, Star,
+  Printer, MoreHorizontal, Star, PanelLeftOpen, PanelLeftClose,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useTema } from "@/lib/tema";
@@ -185,6 +185,21 @@ function NavConteudo({
   );
 }
 
+// A mesma lista já autorizada alimenta o menu e os atalhos. Os perfis
+// menores recebem seus próprios destinos, na ordem de prioridade abaixo.
+const PRIORIDADES = [
+  ["/painel", "Painel"], ["/colaboradores", "Pessoas"], ["/calendario", "Calendário"],
+  ["/ponto", "Ponto"], ["/ferias", "Férias"], ["/meu-perfil", "Perfil"],
+  ["/nps", "Feedback"], ["/comunicacao", "Comunicados"],
+] as const;
+
+function atalhosRh(visiveis: ItemNav[]) {
+  return PRIORIDADES.flatMap(([href, nome]) => {
+    const item = visiveis.find(i => i.href === href);
+    return item ? [{ ...item, nome }] : [];
+  }).slice(0, 4);
+}
+
 export function AppShell() {
   const persistencia = useSyncExternalStore(assinarArmazem, estadoArmazem, estadoArmazem);
   const configAntigaPendente = configLegadaSemConta();
@@ -209,6 +224,18 @@ export function AppShell() {
   const { items: usuarios } = useColecao("usuarios");
   const toast = useToast();
   const [aberto, setAberto] = useState(false);
+  const [fixado, setFixado] = usePreferenciaVisual("menu-fixado", false);
+  const [desktop, setDesktop] = useState(() => window.innerWidth >= 1024);
+  const fixo = desktop && fixado;
+  useEffect(() => {
+    const ajustar = () => {
+      const maior = window.innerWidth >= 1024;
+      if (maior !== desktop) { setAberto(false); setDesktop(maior); }
+    };
+    window.addEventListener("resize", ajustar);
+    return () => window.removeEventListener("resize", ajustar);
+  }, [desktop]);
+  useEffect(() => { setAberto(false); }, [location.pathname, location.search]);
   /* IR PARA UMA TELA DIGITANDO O NOME (Ctrl+K / ⌘K).
      São 25 itens em 6 grupos no perfil do RH, e vários rótulos não são o nome
      que a casa usa — ninguém procura "Ponto, ausências e advertências", procura "o
@@ -227,7 +254,9 @@ export function AppShell() {
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const nav = document.querySelector<HTMLElement>("[data-menu-rh]");
-    nav?.querySelector<HTMLElement>("button, a")?.focus();
+    const corpo = document.getElementById("rh-corpo");
+    if (corpo) corpo.inert = true;
+    nav?.querySelector<HTMLElement>('[aria-label="Fechar menu"]')?.focus();
     const teclado = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.preventDefault(); setAberto(false); }
       if (e.key !== "Tab" || !nav) return;
@@ -237,7 +266,7 @@ export function AppShell() {
       else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro?.focus(); }
     };
     document.addEventListener("keydown", teclado);
-    return () => { document.body.style.overflow = overflow; document.removeEventListener("keydown", teclado); anterior?.focus(); };
+    return () => { document.body.style.overflow = overflow; document.removeEventListener("keydown", teclado); if (corpo) corpo.inert = false; anterior?.focus({ preventScroll: true }); };
   }, [aberto]);
 
   // Aviso quando o armazenamento do navegador encher (cota do localStorage).
@@ -273,6 +302,7 @@ export function AppShell() {
       const tag = alvo?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || alvo?.isContentEditable) return;
       e.preventDefault();
+      setAberto(false);
       setBuscando((v) => !v);
     };
     window.addEventListener("keydown", onKey);
@@ -291,39 +321,31 @@ export function AppShell() {
   // Bloqueio por URL direta: se o módulo da rota atual não está liberado, nega o acesso.
   const moduloAtual = location.pathname.split("/")[1] || "painel";
   const telaAtual = itensVisiveis.find(i => location.pathname === i.href || location.pathname.startsWith(i.href + "/"));
+  const atalhos = atalhosRh(itensVisiveis);
   const rotaBloqueada = !moduloAcessivel(moduloAtual, liberados);
 
   return (
     <div data-densidade={compacto ? "compacta" : "confortavel"} className="rh-app flex min-h-screen bg-[var(--bg)]">
       <a href="#conteudo-rh" className="rh-pular-conteudo" onClick={e => { e.preventDefault(); document.getElementById("conteudo-rh")?.focus(); }}>Ir para o conteúdo</a>
-      {/* Lateral presa na altura da tela
-          (sticky, dentro do fluxo) em vez de fixa com o conteúdo empurrado por
-          padding. A largura é definida em .rh-side, no visual-rh.css. */}
-      <aside className="rh-sidebar rh-side z-30 hidden flex-col border-r border-slate-200 bg-white lg:flex">
+      {aberto && <div className="fixed inset-0 z-40 bg-brand-ink/40 backdrop-blur-sm" onClick={() => setAberto(false)} />}
+      <aside id="menu-rh" data-menu-rh={aberto || undefined} role={aberto ? "dialog" : undefined}
+        aria-modal={aberto || undefined} aria-label="Menu do RH"
+        className={cn("rh-sidebar rh-side flex-col border-r border-slate-200 bg-white",
+          aberto ? "rh-gaveta flex" : fixo ? "flex" : "hidden")}>
         <div className="rh-side-marca">
-          <Logo variant={tema === "escuro" ? "white" : "color"} className="h-12 max-w-[190px]" />
+          <Logo variant={tema === "escuro" ? "white" : "color"} className="h-11" />
+          {desktop && <button type="button" className="btn-ghost min-h-11 min-w-11"
+            title={fixo ? "Recolher lateral" : "Fixar menu lateral"}
+            aria-label={fixo ? "Recolher lateral" : "Fixar menu lateral"}
+            onClick={() => { setFixado(!fixado); setAberto(false); }}>
+            {fixo ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}
+          </button>}
+          {aberto && <button aria-label="Fechar menu" onClick={() => setAberto(false)} className="btn-ghost min-h-11 min-w-11">
+            <X className="h-5 w-5" />
+          </button>}
         </div>
         <NavConteudo favoritos={favoritos} itensVisiveis={itensVisiveis} recolhidos={recolhidos} alternarGrupo={alternarGrupo} caminho={location.pathname} aoNavegar={() => setAberto(false)} />
-        {/* Sem rodapé com nome e Sair (26/09/2026): o Léo apontou que isso já
-            está na barra de cima -- nome, perfil, foto e Sair a partir de 640px;
-            no celular, pelo "Mais opções" (Opções da conta > Sair do sistema).
-            Duas saídas iguais só roubavam espaço do menu. */}
       </aside>
-
-      {aberto && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-brand-ink/40 backdrop-blur-sm animate-fade-in" onClick={() => setAberto(false)} />
-          <aside data-menu-rh role="dialog" aria-modal="true" aria-label="Menu do RH" className="rh-sidebar absolute inset-y-0 left-0 flex w-72 max-w-[90vw] flex-col bg-white shadow-soft animate-scale-in">
-            <div className="flex h-20 items-center justify-between border-b border-slate-100 px-5">
-              <Logo variant={tema === "escuro" ? "white" : "color"} className="h-11" />
-              <button aria-label="Fechar menu" onClick={() => setAberto(false)} className="btn-ghost min-h-11 min-w-11 p-2 text-slate-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <NavConteudo favoritos={favoritos} className="px-3 py-3" itensVisiveis={itensVisiveis} recolhidos={recolhidos} alternarGrupo={alternarGrupo} caminho={location.pathname} aoNavegar={() => setAberto(false)} />
-          </aside>
-        </div>
-      )}
 
       {/* Só as telas que este perfil enxerga: a busca não pode revelar a
           existência de uma tela que a pessoa não pode abrir. */}
@@ -333,11 +355,14 @@ export function AppShell() {
         onFechar={() => setBuscando(false)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div id="rh-corpo" className="flex min-w-0 flex-1 flex-col">
         <header className="rh-topbar glass sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200/70 px-4 sm:px-6">
-          <button onClick={() => setAberto(true)} className="btn-ghost min-h-11 min-w-11 p-1.5 lg:hidden" aria-label="Abrir menu">
-            <Menu className="h-5 w-5" />
+          <button type="button" onClick={() => fixo ? setFixado(false) : setAberto(true)}
+            className="btn-ghost rh-menu-botao min-h-11 min-w-11 p-1.5" aria-controls="menu-rh"
+            aria-expanded={fixo || aberto} aria-label={fixo ? "Recolher menu" : "Abrir menu"}>
+            {fixo ? <PanelLeftClose size={21} /> : <Menu size={22} />}
           </button>
+          {!fixo && <Logo variant={tema === "escuro" ? "white" : "color"} className="rh-topo-marca" />}
           {/* A lupa fica ao lado do menu: no celular é o único jeito de chegar
               numa tela sem abrir a gaveta e rolar 25 itens. */}
           <button
@@ -350,10 +375,6 @@ export function AppShell() {
             <span className="text-sm"><span className="sm:hidden">Buscar</span><span className="hidden sm:inline">Buscar no RH</span></span><kbd className="hidden rounded border border-slate-200 px-1.5 text-[10px] text-slate-500 xl:inline">Ctrl+K</kbd>
           </button>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-            <div className="hidden md:block lg:hidden">
-              <Logo variant={tema === "escuro" ? "white" : "color"} className="h-7" />
-            </div>
-            <div className="hidden lg:block" />
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <div className="hidden min-w-0 max-w-44 text-right sm:block">
                 <p className="truncate text-sm font-medium text-slate-800" title={user.nome}>{user.nome}</p>
@@ -426,6 +447,24 @@ export function AppShell() {
             <Outlet />
           )}
         </main>
+        <nav className="imp-atalhos no-print" aria-label="Atalhos do RH">
+          {atalhos.map(({ href, nome, icon: Icon }) => (
+            <NavLink key={href} to={href} end onClick={e => {
+              if (location.pathname === href && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                document.getElementById("conteudo-rh")?.scrollTo({ top: 0 });
+              }
+            }}>
+              <Icon className="h-5 w-5" /><span>{nome}</span>
+            </NavLink>
+          ))}
+          <button type="button" aria-controls="menu-rh" aria-expanded={aberto}
+            className={atalhos.some(i => i.href === location.pathname) ? undefined : "imp-atual"}
+            onClick={() => fixo ? setBuscando(true) : setAberto(true)}>
+            {fixo ? <Search aria-hidden="true" /> : <MoreHorizontal aria-hidden="true" />}
+            <span>{fixo ? "Buscar" : "Mais"}</span>
+          </button>
+        </nav>
       </div>
     </div>
   );

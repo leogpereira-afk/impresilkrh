@@ -122,3 +122,12 @@ No chat do RH, o dono aprovou a revisão do Financeiro por pessoa e pediu que a 
 ## D-031 · 26/12/2026 · Caixa pelo plano de contas da empresa
 
 O dono pediu a conciliação dos doze meses com o Mubisys e a publicação da correção. Referência por pagamento com corte, composição e histórico. A API acrescenta somente baixas posteriores em leituras completas. Não atribuir a diferença a pessoas. Complementa D-030, preserva D-005 para futuras gravações. Registro de Codex em [Conciliação anual](2026-12-26-conciliacao-anual.md).
+
+
+## D-032 · 28/12/2026 · Navegação do RH no celular e no computador
+
+“sem mudar nada do conteúdo só melhorar a navegação”. Aplicar o padrão de
+aplicativo do painel aos dois formatos, mantendo conteúdos, ações e permissões.
+
+Fonte no pedido do dono em conversa de 28/12/2026. Registro por Codex.
+Aplicação em app-shell.tsx, visual-rh.css, Colaboradores.tsx e public/sw.js.
