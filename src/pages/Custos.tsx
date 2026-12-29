@@ -1234,6 +1234,22 @@ export default function Custos() {
     () => pagsDoMes.filter((p) => !TIPOS_ENCARGO.includes(p.tipo)).reduce((s, p) => s + p.valor, 0),
     [pagsDoMes],
   );
+  const abrirPagoDaFolha = () => {
+    const valores = new Map<string, number>();
+    for (const p of pagsDoMes) {
+      if (TIPOS_ENCARGO.includes(p.tipo)) continue;
+      valores.set(p.colaboradorId, (valores.get(p.colaboradorId) ?? 0) + p.valor);
+    }
+    const pessoas = [...valores.entries()].sort((a,b) => b[1] - a[1])
+      .map(([id]) => d.colabById.get(id)).filter((c): c is NonNullable<typeof c> => !!c);
+    const semFicha = [...valores].filter(([id]) => !d.colabById.has(id));
+    setValorDoMesPorPessoa(new Map());
+    drillBase.abrir("Pago à equipe", pessoas,
+      compLabelLongo(compAtiva) + " · " + formatBRL(pagoMes) +
+      (semFicha.length ? " · Sem ficha " + formatBRL(semFicha.reduce((total, [,valor]) => total + valor, 0)) : ""),
+      { titulo: "Pago", render: c => <span className="tabular-nums">{formatBRL(valores.get(c.id) ?? 0)}</span> });
+  };
+  const [detalheEstimado, abrirDetalheEstimado] = useState<"provisoes" | "estimado">();
   const fgtsLancadoMes = useMemo(() => pagsDoMes.filter((p) => p.tipo === "FGTS").reduce((s, p) => s + p.valor, 0), [pagsDoMes]);
   const provisoesMes = useMemo(() => calcularEncargos(pagsDoMes.filter(p => p.reservaClt), fgtsLancadoMes), [pagsDoMes, fgtsLancadoMes]);
   // O total da equipe no mês + a reserva mensal (lib/provisaoEquipe, com testes).
@@ -1623,7 +1639,7 @@ export default function Custos() {
           {aba !== "sync" && sessaoFinanceira && compAtiva >= INICIO_FOLHA_DIARIA && (
             <ResumoAutomatico mes={compAtiva} cobertura={cobertura} pago={pagoMes} rodada={rodadaDoMes}
               esperada={esperada} inicial={aguardando || !diaria} falha={semSituacao || leitura.estado === "erro"}
-              parcial={parcial} antesDaJanela={antesDaJanela} />
+              parcial={parcial} antesDaJanela={antesDaJanela} onAbrirTotal={abrirPagoDaFolha} />
           )}
           {aba === "sync" && semSituacao && (
             <p role="status" className="text-xs text-amber-900">O RH tentará consultar a situação da rotina novamente.
@@ -1822,9 +1838,11 @@ export default function Custos() {
                         accent="brand"
                         icon={<Wallet className="h-4 w-4" />}
                         hint={fgtsLancadoMes ? "Pago às pessoas — sem o FGTS lançado" : "Pago às pessoas"}
+                        onClick={abrirPagoDaFolha}
                       />
                       <StatCard
                         label="Provisões estimadas"
+                        onClick={semVinculoNaBase || (parcial && !cobertura.pagos) ? undefined : () => abrirDetalheEstimado("provisoes")}
                         value={semVinculoNaBase ? "A confirmar" : parcial && !cobertura.pagos ? "—" : formatBRL(provisoesMes.total - fgtsLancadoMes)}
                         accent="blue"
                         icon={<ShieldCheck className="h-4 w-4" />}
@@ -1833,6 +1851,7 @@ export default function Custos() {
                       />
                       <StatCard
                         label="Custo estimado c/ provisões"
+                        onClick={parcial && !cobertura.pagos ? undefined : () => abrirDetalheEstimado("estimado")}
                         value={parcial && !cobertura.pagos ? "Sem baixa" : formatBRL(pagoMes + provisoesMes.total)}
                         accent="gold"
                         icon={<Coins className="h-4 w-4" />}
@@ -3741,6 +3760,19 @@ export default function Custos() {
         titulo="Excluir lançamento"
         mensagem="Este pagamento será removido da folha do colaborador. Esta ação não pode ser desfeita."
       />
+      {detalheEstimado && <Modal aberto onFechar={() => abrirDetalheEstimado(undefined)}
+        titulo={detalheEstimado === "estimado" ? "Custo estimado c/ provisões" : "Provisões estimadas"}
+        descricao={compLabelLongo(compAtiva)}>
+        {semVinculoNaBase && <p className="mb-3 text-sm text-slate-600">Faltam vínculos confirmados na base CLT.</p>}
+        <dl className="divide-y divide-slate-100 text-sm">
+          {(detalheEstimado === "estimado"
+            ? [["Pago à equipe", pagoMes], ["Reservas CLT", provisoesMes.total - fgtsLancadoMes], ["FGTS lançado", fgtsLancadoMes], ["Custo estimado", pagoMes + provisoesMes.total]] as const
+            : [["Base CLT", provisoesMes.bruto], ["FGTS estimado", provisoesMes.fgts], ["13º salário", provisoesMes.decimoTerceiro], ["Férias", provisoesMes.ferias], ["Provisões estimadas", provisoesMes.total - fgtsLancadoMes]] as const
+          ).map(([rotulo,valor]) => <div key={rotulo} className="flex justify-between gap-4 py-2">
+            <dt>{rotulo}</dt><dd className="font-semibold tabular-nums">{formatBRL(valor)}</dd>
+          </div>)}
+        </dl>
+      </Modal>}
       <DrillModal
         {...drillBase.props}
         colunaExtra={
@@ -3752,7 +3784,7 @@ export default function Custos() {
                   return l ? <span className="tabular-nums">{formatBRL(l.estimado)}</span> : "—";
                 },
               }
-            : undefined
+            : drillBase.props.colunaExtra
         }
       />
     </div>

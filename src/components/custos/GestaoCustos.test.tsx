@@ -1,3 +1,5 @@
+import { ResumoAutomatico } from "./ResumoAutomatico";
+import { coberturaFolha } from "@/lib/folhaDiariaCobertura";
 // Pessoas, IDs, períodos e pagamentos fictícios. Nenhum acesso ao RH ou ao ERP.
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -108,6 +110,29 @@ it("leva do caixa de pessoal à lista de baixas e mantém a referência antiga p
   expect(texto(detalhe)).toContain("Nenhuma baixa com esse filtro");
   act(() => { seletor.value = "Sem ficha"; seletor.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(linhas(detalhe)[0]).toContain("teste-b");
+});
+
+it("detalha cada total do caixa com o mesmo mês e separa o acumulado", () => {
+  act(() => root.render(<CaixaEmpresa sessao="teste" hoje={leituraAtual} esperada={leituraAtual}
+    mes={atualizado.mes} pagamentos={[]}/>));
+  const cartoes = [...div.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')];
+  expect(cartoes).toHaveLength(4);
+  for (const [indice, trecho] of ["Demais despesas de pessoal", "Adiantamentos", "Conta 2.1.14", "Janeiro"].entries()) {
+    act(() => cartoes[indice].click());
+    expect(texto(dialogo())).toContain(trecho);
+    act(() => dialogo().querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click());
+  }
+});
+
+it("encaminha o clique no total parcial da folha ao demonstrativo", () => {
+  const abrir = vi.fn();
+  const cobertura = { ...coberturaFolha(atual, [], []), pagos: 1, quadro: 2, cobertas: 1 };
+  act(() => root.render(<ResumoAutomatico mes={atual} pago={32} cobertura={cobertura}
+    esperada={hoje} inicial={false} parcial falha={false} antesDaJanela={false} onAbrirTotal={abrir}/>));
+  const total = div.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  expect(texto(total)).toContain("Total parcial");
+  act(() => total.click());
+  expect(abrir).toHaveBeenCalledOnce();
 });
 
 it("parte do setor, distingue homônimos pelo ID, retorna ao grupo e abre o demonstrativo correto", () => {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { RelatorioCaixa } from "./RelatorioCaixa";
-import { Wallet, ChevronDown } from "lucide-react";
+import { Modal } from "@/components/ui/modal";
+import { Wallet, ChevronDown, ChevronRight } from "lucide-react";
 import type { Pagamento } from "@/data/types";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
@@ -16,10 +17,12 @@ const rubricas = ["", "Farmácia", "Saúde e segurança", "Contribuições sindi
 const grupos = { ...adicionais, salario: "Salários", adiantamento: "Adiantamentos", decimo: "13º salário", ferias: "Férias",
   rescisao: "Rescisões", seguranca: "Segurança, EPI e exames", fgts: "Grupo FGTS", inss: "INSS", pessoal: "Outras despesas de pessoal",
   externo: "Serviços e comissões fora de pessoal" };
+type DetalheCaixa = "mes" | "salarios" | "adicionais" | "acumulado";
 type Props = { sessao: string; hoje: string; esperada: string; mes: string; pagamentos: Pagamento[]; compacto?: boolean };
 
 export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto }: Props) {
   const [escolha, selecionar] = useState<{ daFolha: string; caixa: string }>();
+  const [detalhe, abrirDetalhe] = useState<DetalheCaixa>();
   const [filtro, filtrar] = useState("");
   const ano = Number((mes || hoje).slice(0,4));
   const { dados, erro, atualizar } = useCaixaAno(ano, sessao);
@@ -53,6 +56,35 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   const somaRh = caixa.salAd == null || caixa.rh == null ? null : caixa.salAd - caixa.rh;
   const exibidas = atual.baixas.filter(l => !filtro || l.situacao === filtro)
     .sort((a, b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id));
+  const cartoes = [
+    { id: "mes", titulo: "Total pago no mês", valor: base?.pessoal, legenda: "Grupo 2.1 do Mubi" },
+    { id: "salarios", titulo: "Salários e adiantamentos", valor: salAd, legenda: "Incluídos no total do mês" },
+    { id: "adicionais", titulo: "Adicionais", valor: base?.adicionais, legenda: "Incluídos no total do mês" },
+    { id: "acumulado", titulo: "Acumulado até " + nomeMes(atual.mes), valor: acumulado,
+      legenda: lidos.length + " de " + recorte.length + " meses com dados" + (recorte.some(m=>m.anterior||m.divergente||!m.base) ? " · com ressalvas" : "") },
+  ] as const;
+  const selecionado = cartoes.find(c => c.id === detalhe);
+  const salarios = base ? [["Salários", base.salario], ["Adiantamentos", base.adiantamento]] as const : [];
+  let composicao: readonly (readonly [string, number | null])[] = [];
+  if (detalhe === "acumulado") composicao = recorte.map(m => [nomeMes(m.mes), m.base?.pessoal ?? null]);
+  if (base && detalhe === "salarios") composicao = salarios;
+  if (base && detalhe === "adicionais") {
+    const porVerba = new Map<string, number>();
+    if (usarApi) for (const l of linhas) {
+      if (!Object.prototype.hasOwnProperty.call(adicionais, l.verba)) continue;
+      const nome = grupos[l.verba];
+      porVerba.set(nome, (porVerba.get(nome) ?? 0) + l.centavos);
+    }
+    composicao = porVerba.size ? [...porVerba] : [["Conta 2.1.14", base.adicionais]];
+  }
+  if (base && detalhe === "mes") composicao = atual.oficial && !atual.posterior
+    ? atual.comparacao.filter(l => l.plano !== 0).map(l => [l.codigo + " · " + (rubricas[Number(l.codigo.split(".")[2])] ?? "Outras despesas de pessoal"), l.plano])
+    : [...salarios, ["Adicionais", base.adicionais], ["Demais despesas de pessoal", base.pessoal - base.salario - base.adiantamento - base.adicionais]];
+  const baixasDoCartao = base && detalhe && detalhe !== "acumulado" ? atual.baixas.filter(l => {
+    if (l.dia > base.ate || l.situacao === "Fora de pessoal") return false;
+    if (detalhe === "salarios") return l.verba === "salario" || l.verba === "adiantamento";
+    return detalhe === "mes" || Object.prototype.hasOwnProperty.call(adicionais, l.verba);
+  }).sort((a,b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id)) : [];
   return (
     <section aria-label="Caixa de pessoal da empresa" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-brand px-4 py-4 text-white sm:px-5">
@@ -67,16 +99,12 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
       </div>
       <div className="space-y-3 p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2 text-sm max-[355px]:grid-cols-1 sm:gap-3 xl:grid-cols-4">
-          {[
-            ["Total pago no mês", base?.pessoal, "Grupo 2.1 do Mubi"],
-            ["Salários e adiantamentos", salAd, "Incluídos no total do mês"],
-            ["Adicionais", base?.adicionais, "Incluídos no total do mês"],
-            ["Acumulado até " + nomeMes(atual.mes), acumulado, lidos.length + " de " + recorte.length + " meses com dados" + (recorte.some(m=>m.anterior||m.divergente||!m.base) ? " · com ressalvas" : "")],
-          ].map(([titulo, valor, legenda], i) => <div key={i} className={"min-w-0 rounded-xl p-2.5 sm:p-3 " + (i === 0 ? "bg-teal-50 text-teal-950" : "bg-slate-50 text-brand-ink")}>
-            <div className="flex min-h-8 items-center text-xs font-medium sm:min-h-0">{titulo}</div>
-            <div className="my-1 break-words text-[13px] font-semibold tabular-nums sm:text-lg">{reais(typeof valor === "number" ? valor : null)}</div>
-            <div className="text-xs text-slate-600">{legenda}</div>
-          </div>)}
+          {cartoes.map(({id,titulo,valor,legenda}) => <button type="button" key={id} onClick={() => abrirDetalhe(id)}
+            aria-haspopup="dialog" className={"min-w-0 rounded-xl p-2.5 text-left hover:ring-1 hover:ring-slate-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand sm:p-3 " + (id === "mes" ? "bg-teal-50 text-teal-950" : "bg-slate-50 text-brand-ink")}>
+            <span className="flex min-h-8 items-center justify-between gap-1 text-xs font-medium sm:min-h-0">{titulo}<ChevronRight size={14} className="shrink-0" aria-hidden="true" /></span>
+            <strong className="my-1 block break-words text-[13px] font-semibold tabular-nums sm:text-lg">{reais(valor ?? null)}</strong>
+            <span className="block text-xs text-slate-600">{legenda}</span>
+          </button>)}
         </div>
         <p className="text-xs leading-5 text-slate-600">O caixa inclui despesas coletivas e segue a data do pagamento. A folha usa vencimentos do dia 16 ao dia 15. Não some as duas visões.</p>
         {(erro || anterior) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
@@ -183,5 +211,27 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
         </details>
         {!erro && dados?.length ? <RelatorioCaixa key={ano} ano={ano} hoje={hoje} dados={dados} atualizar={atualizar} meses={caixa.meses}/> : null}
       </div>
+      {selecionado && <Modal aberto titulo={selecionado.titulo} descricao={nomeMes(atual.mes) + " de " + ano + " · " + reais(selecionado.valor ?? null)}
+        onFechar={() => abrirDetalhe(undefined)}>
+        <p className="mb-3 text-xs text-slate-600">{detalhe === "acumulado" ? selecionado.legenda : fonte}</p>
+        {composicao.length > 0 && <dl className="divide-y divide-slate-100 text-sm">
+          {composicao.map(([nome,valor]) => <div className="flex justify-between gap-4 py-2" key={nome}>
+            <dt>{nome}</dt><dd className="font-semibold tabular-nums">{reais(valor)}</dd>
+          </div>)}
+        </dl>}
+        {detalhe !== "acumulado" && !base && <p className="text-sm">Sem valores disponíveis para este mês.</p>}
+        {baixasDoCartao.length > 0 && <details className="mt-3 rounded-lg border border-slate-200 p-3 text-xs" open={detalhe === "adicionais"}>
+          <summary className="cursor-pointer font-semibold text-brand">Títulos consultados · {reais(baixasDoCartao.reduce((s,l) => s + l.centavos, 0))}</summary>
+          {!usarApi && <p className="my-2 text-slate-600">O total acima vem do plano ou relatório. A lista de títulos é uma referência da consulta ao Mubisys.</p>}
+          <div className="mt-2 max-h-64 overflow-auto">
+            <table className="w-full whitespace-nowrap text-left tabular-nums [&_th]:p-2 [&_td]:p-2">
+              <thead className="sticky top-0 bg-slate-100"><tr><th>Pagamento</th><th>Título</th><th>Conta</th><th>Valor</th></tr></thead>
+              <tbody>{baixasDoCartao.map(l => <tr className="border-b border-slate-100" key={l.id + ":" + l.dia}>
+                <td>{formatDate(l.dia)}</td><td>{l.id}</td><td>{l.codigo} · {grupos[l.verba]}</td><td>{reais(l.centavos)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </details>}
+      </Modal>}
     </section>);
 }
