@@ -7,15 +7,15 @@ passar, liberar, aceitar), que monta o commit em cima da origin/main; nunca à
 mão num ramo de trabalho. Regra completa no AGENTS.md (igual ao CLAUDE.md),
 seções 0, 5 e 6.
 
-agente: codex
+agente: ninguem
 desde: 2026-12-29T18:33:19.258Z
 ramo: codex/cartoes-custo-realizado
 tarefa: Detalhar origem e valores por pessoa no total da folha geral
-sessao: codex:de6df000 (rh-cartoes-2912)
+sessao: -
 versao_reservada: -
-arquivos_em_uso: src/pages/Custos.tsx
+arquivos_em_uso: -
 passou_por: codex
-passou_em: 2026-12-29T18:30:48.219Z
+passou_em: 2026-12-29T18:40:59.747Z
 
 ## Passagem (o que o último agente deixou para o próximo)
 
@@ -26,12 +26,12 @@ alguém, os campos podem estar em "-" enquanto ele trabalha; com a vez livre
 (ninguem), têm de estar todos cheios. "sessao: -" quer dizer que nenhuma
 sessão se registrou ainda: o primeiro `pegar` do mesmo agente a adota.
 
-no_ar: -
-ramos: -
-feito: -
-pela_metade: -
-decisoes: -
-perguntas_ao_dono: -
-nao_fazer: -
-testes: -
-dados: -
+no_ar: 7856073 publicado e verificado no endereço público.
+ramos: codex/cartoes-custo-realizado integrado na main.
+feito: Total da Folha geral abre os valores por pessoa e explica a composição pela competência.
+pela_metade: nenhum
+decisoes: O total usa os mesmos lançamentos da tabela por tipo, com encargos registrados.
+perguntas_ao_dono: nenhum
+nao_fazer: Não usar a régua do Caixa de pessoal para o total da Folha geral.
+testes: Suite e build verdes. Chrome a 390 px: clique no rodapé abriu a lista e a soma por pessoa bateu com o total publicado.
+dados: nenhum
