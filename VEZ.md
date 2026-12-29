@@ -7,15 +7,15 @@ passar, liberar, aceitar), que monta o commit em cima da origin/main; nunca à
 mão num ramo de trabalho. Regra completa no AGENTS.md (igual ao CLAUDE.md),
 seções 0, 5 e 6.
 
-agente: codex
+agente: ninguem
 desde: 2026-12-29T18:16:06.987Z
 ramo: codex/cartoes-custo-realizado
 tarefa: Detalhar totais do caixa e da folha
-sessao: codex:de6df000 (rh-cartoes-2912)
+sessao: -
 versao_reservada: -
-arquivos_em_uso: src/components/custos/CaixaEmpresa.tsx src/components/custos/ResumoAutomatico.tsx src/pages/Custos.tsx src/components/custos/GestaoCustos.test.tsx
+arquivos_em_uso: -
 passou_por: codex
-passou_em: 2026-12-29T18:15:07.069Z
+passou_em: 2026-12-29T18:19:29.805Z
 
 ## Passagem (o que o último agente deixou para o próximo)
 
@@ -26,12 +26,12 @@ alguém, os campos podem estar em "-" enquanto ele trabalha; com a vez livre
 (ninguem), têm de estar todos cheios. "sessao: -" quer dizer que nenhuma
 sessão se registrou ainda: o primeiro `pegar` do mesmo agente a adota.
 
-no_ar: -
-ramos: -
-feito: -
-pela_metade: -
-decisoes: -
-perguntas_ao_dono: -
-nao_fazer: -
-testes: -
-dados: -
+no_ar: Mudanças de interface ainda não publicadas.
+ramos: codex/cartoes-custo-realizado (local em /private/tmp/rh-cartoes-2912), commit 1dda716.
+feito: Detalhes clicáveis no Custo realizado, no Caixa de pessoal, no total parcial da folha e nos cartões de pago e estimativas.
+pela_metade: Publicação depende de autorização do dono.
+decisoes: Detalhes usam o recorte e a fonte de cada total. Acumulado detalha por mês.
+perguntas_ao_dono: Autorizar publicação dos cartões e totais clicáveis.
+nao_fazer: Não publicar a alteração sem autorização do dono.
+testes: Testes focados confirmaram seleção dos nove cartões, os quatro totais do caixa e o clique no total da folha.
+dados: nenhum
