@@ -3823,6 +3823,7 @@ function CustoGlobalFuncionarios({
   const { items: plano } = useColecao("planoContas");
   // Conta em foco pelos cards: filtra a tabela de contas de pessoal (null = todas).
   const [focoBruto, setContaFoco] = useState<string | null>(null);
+  const [detalhePlano, abrirDetalhePlano] = useState<"inteiro" | "visivel">();
   const compAtiva = comp;
   const idx = competencias.indexOf(compAtiva);
   const temPlano = useMemo(() => plano.some((p) => p.competencia === compAtiva), [plano, compAtiva]);
@@ -3835,7 +3836,7 @@ function CustoGlobalFuncionarios({
     [pagamentos, compAtiva],
   );
 
-  const { grupos, total } = useMemo(() => {
+  const { grupos, total, contas } = useMemo(() => {
     const doMes = folhasDoMes(plano, compAtiva).filter((p) => String(p.codigo).startsWith(PREFIXO_FUNCIONARIOS));
     const nomePorCodigo = new Map(plano.filter((p) => p.competencia === compAtiva).map((p) => [p.codigo, p.nome]));
     /* `nomes` e `temPai` existem por causa do cartão de "Custos extras".
@@ -3854,7 +3855,7 @@ function CustoGlobalFuncionarios({
       g.set(cat, atual);
     }
     const grupos = [...g.entries()].map(([cod, v]) => ({ cod, ...v })).sort((a, b) => b.valor - a.valor);
-    return { grupos, total: grupos.reduce((s, x) => s + x.valor, 0) };
+    return { grupos, total: grupos.reduce((s, x) => s + x.valor, 0), contas: doMes };
   }, [plano, compAtiva]);
 
   // O mês agora muda por FORA deste bloco (seletor do topo, setas do resumo,
@@ -3890,6 +3891,9 @@ function CustoGlobalFuncionarios({
   // O rodapé deve refletir as linhas visíveis depois da filtragem.
   const visiveis = grupos.filter((g) => !contaFoco || g.cod === contaFoco);
   const somaVisivel = visiveis.reduce((s, g) => s + g.valor, 0);
+  const filtroDetalhe = detalhePlano === "visivel" ? contaFoco : null;
+  const contasDetalhe = contas.filter(c => !filtroDetalhe || c.codigo === filtroDetalhe || c.codigo.startsWith(filtroDetalhe + "."))
+    .sort((a,b) => a.codigo.localeCompare(b.codigo,"pt-BR",{numeric:true}));
 
   return (
     <div className="space-y-6">
@@ -3918,11 +3922,12 @@ function CustoGlobalFuncionarios({
               <p className="mt-1 text-xl font-bold text-slate-800">{formatBRL(folhaReal)}</p>
               <p className="mt-0.5 text-xs text-slate-500">O que foi pago a cada colaborador — a folha geral do mês, logo acima.</p>
             </div>
-            <div className="rounded-2xl border border-brand/30 bg-brand/5 p-3">
-              <p className="text-xs font-medium text-brand">Plano salvo no RH</p>
-              <p className="mt-1 text-xl font-bold text-brand-ink">{formatBRL(total)}</p>
-              <p className="mt-0.5 text-xs text-slate-500">Grupo {PREFIXO_FUNCIONARIOS}* do plano por vencimento. A importação do ERP pode excluir títulos individuais.</p>
-            </div>
+            <button type="button" aria-haspopup="dialog" onClick={() => abrirDetalhePlano("inteiro")}
+              className="rounded-2xl border border-brand/30 bg-brand/5 p-3 text-left hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-brand">Plano salvo no RH <ChevronRight className="h-4 w-4" aria-hidden="true" /></span>
+              <strong className="mt-1 block text-xl font-bold text-brand-ink">{formatBRL(total)}</strong>
+              <span className="mt-0.5 block text-xs text-slate-500">Grupo {PREFIXO_FUNCIONARIOS}* do plano por vencimento. Veja as contas que compõem o total.</span>
+            </button>
           </div>
 
           {/* Custos extras (coletivos) em destaque, separados da folha por pessoa */}
@@ -4008,11 +4013,18 @@ function CustoGlobalFuncionarios({
                       <td className="td text-right text-slate-500">{total > 0 ? `${((g.valor / total) * 100).toFixed(1)}%` : "—"}</td>
                     </tr>
                   ))}
-                  <tr className="bg-slate-50/60">
-                    <td className="td font-semibold text-brand-ink" colSpan={2}>
+                  <tr className="relative bg-slate-50/60 hover:bg-slate-100">
+                    <th scope="row" className="td text-left font-semibold text-brand-ink">
                       Total de funcionários no mês{contaFoco ? " (filtrado)" : ""}
+                    </th>
+                    <td className="hidden sm:table-cell" />
+                    <td className="td p-0 text-right">
+                      <button type="button" aria-haspopup="dialog" onClick={() => abrirDetalhePlano("visivel")}
+                        aria-label={`Total de funcionários no mês, ${formatBRL(somaVisivel)}. Ver contas`}
+                        className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap px-2 font-semibold text-brand underline underline-offset-2 after:absolute after:inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
+                        {formatBRL(somaVisivel)} <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
                     </td>
-                    <td className="td text-right font-semibold text-brand-ink">{formatBRL(somaVisivel)}</td>
                     <td className="td text-right font-semibold text-brand-ink">
                       {total > 0 ? `${((somaVisivel / total) * 100).toFixed(1)}%` : "—"}
                     </td>
@@ -4032,6 +4044,22 @@ function CustoGlobalFuncionarios({
           </p>
         </CardBody>
       </Card>
+      {detalhePlano && <Modal aberto onFechar={() => abrirDetalhePlano(undefined)}
+        titulo={filtroDetalhe ? "Total de funcionários no mês (filtrado)" : "Total de funcionários no mês"}
+        descricao={compLabelLongo(compAtiva) + " · Plano salvo no RH por vencimento"}>
+        <p className="mb-3 text-sm text-slate-600">Contas do grupo 2.1 do plano salvo. Este valor segue o mês de vencimento. O Caixa de pessoal segue a data do pagamento.</p>
+        {contasDetalhe.length === 0 && <p className="mb-3 text-sm">Sem contas no recorte.</p>}
+        <dl className="divide-y divide-slate-100 text-sm">
+          {contasDetalhe.map(c => <div key={c.id} className="flex justify-between gap-3 py-2">
+            <dt className="min-w-0 break-words">{c.nome}<span className="block text-xs text-slate-500">{c.codigo}</span></dt>
+            <dd className="whitespace-nowrap font-medium tabular-nums">{formatBRL(c.valor)}</dd>
+          </div>)}
+          <div className="flex justify-between gap-3 py-2 font-semibold text-brand-ink">
+            <dt>{filtroDetalhe ? "Total filtrado" : "Total do plano salvo"}</dt>
+            <dd className="whitespace-nowrap tabular-nums">{formatBRL(filtroDetalhe ? somaVisivel : total)}</dd>
+          </div>
+        </dl>
+      </Modal>}
     </div>
   );
 }

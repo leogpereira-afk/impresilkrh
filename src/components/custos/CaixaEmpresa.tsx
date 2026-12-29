@@ -77,9 +77,21 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
     }
     composicao = porVerba.size ? [...porVerba] : [["Conta 2.1.14", base.adicionais]];
   }
-  if (base && detalhe === "mes") composicao = atual.oficial && !atual.posterior
-    ? atual.comparacao.filter(l => l.plano !== 0).map(l => [l.codigo + " · " + (rubricas[Number(l.codigo.split(".")[2])] ?? "Outras despesas de pessoal"), l.plano])
-    : [...salarios, ["Adicionais", base.adicionais], ["Demais despesas de pessoal", base.pessoal - base.salario - base.adiantamento - base.adicionais]];
+  if (base && detalhe === "mes") {
+    if (atual.oficial || usarApi) {
+      const porConta = new Map(atual.comparacao.filter(l => l.plano !== 0).map(l => [l.codigo, l.plano]));
+      for (const l of atual.baixas) {
+        if (l.situacao === "Fora de pessoal" || l.dia > base.ate) continue;
+        if (!usarApi && (!atual.posterior || !controle || l.dia <= controle.ate)) continue;
+        const codigo = l.codigo.split(".").slice(0,3).join(".");
+        porConta.set(codigo, (porConta.get(codigo) ?? 0) + l.centavos);
+      }
+      composicao = [...porConta].sort(([a],[b]) => a.localeCompare(b,"pt-BR",{numeric:true})).map(([codigo,valor]) =>
+        [codigo + " · " + (rubricas[Number(codigo.split(".")[2])] ?? "Outras despesas de pessoal"), valor]);
+    } else {
+      composicao = [...salarios, ["Adicionais", base.adicionais], ["Demais despesas de pessoal", base.pessoal - base.salario - base.adiantamento - base.adicionais]];
+    }
+  }
   const baixasDoCartao = base && detalhe && detalhe !== "acumulado" ? atual.baixas.filter(l => {
     if (l.dia > base.ate || l.situacao === "Fora de pessoal") return false;
     if (detalhe === "salarios") return l.verba === "salario" || l.verba === "adiantamento";
@@ -214,15 +226,23 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
       {selecionado && <Modal aberto titulo={selecionado.titulo} descricao={nomeMes(atual.mes) + " de " + ano + " · " + reais(selecionado.valor ?? null)}
         onFechar={() => abrirDetalhe(undefined)}>
         <p className="mb-3 text-xs text-slate-600">{detalhe === "acumulado" ? selecionado.legenda : fonte}</p>
+        {detalhe === "mes" && atual.posterior && controle && <p className="mb-3 text-sm text-slate-700">
+          Plano até {formatDate(controle.ate)} ({reais(controle.pessoal)}) + baixas posteriores ({reais(atual.posterior.pessoal)}).
+        </p>}
         {composicao.length > 0 && <dl className="divide-y divide-slate-100 text-sm">
           {composicao.map(([nome,valor]) => <div className="flex justify-between gap-4 py-2" key={nome}>
             <dt>{nome}</dt><dd className="font-semibold tabular-nums">{reais(valor)}</dd>
           </div>)}
+          {detalhe === "mes" && <div className="flex justify-between gap-4 py-2 font-semibold text-brand-ink">
+            <dt>Total do caixa de pessoal</dt><dd className="tabular-nums">{reais(selecionado.valor ?? null)}</dd>
+          </div>}
         </dl>}
         {detalhe !== "acumulado" && !base && <p className="text-sm">Sem valores disponíveis para este mês.</p>}
         {baixasDoCartao.length > 0 && <details className="mt-3 rounded-lg border border-slate-200 p-3 text-xs" open={detalhe === "adicionais"}>
           <summary className="cursor-pointer font-semibold text-brand">Títulos consultados · {reais(baixasDoCartao.reduce((s,l) => s + l.centavos, 0))}</summary>
-          {!usarApi && <p className="my-2 text-slate-600">O total acima vem do plano ou relatório. A lista de títulos é uma referência da consulta ao Mubisys.</p>}
+          {!usarApi && <p className="my-2 text-slate-600">{atual.posterior
+            ? "A lista inclui títulos anteriores e posteriores ao corte do plano. Somente as baixas posteriores são somadas ao plano."
+            : "O total acima vem do plano ou relatório. A lista de títulos é uma referência da consulta ao Mubisys."}</p>}
           <div className="mt-2 max-h-64 overflow-auto">
             <table className="w-full whitespace-nowrap text-left tabular-nums [&_th]:p-2 [&_td]:p-2">
               <thead className="sticky top-0 bg-slate-100"><tr><th>Pagamento</th><th>Título</th><th>Conta</th><th>Valor</th></tr></thead>

@@ -12,7 +12,7 @@ import { CaixaEmpresa } from "./CaixaEmpresa";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/lib/useConsultaFolha", () => ({
-  useCaixaAno: (ano: number) => ({ dados: ano === 2025 ? [caixa] : ano === 2026 ? [atualizado] : [], erro: false }),
+  useCaixaAno: (ano: number) => ({ dados: ano === 2025 ? [caixa] : ano === 2026 ? [caixa2026] : [], erro: false }),
 }));
 vi.mock("@/lib/store", () => ({ useColecao: () => ({ items: [] }) }));
 
@@ -39,6 +39,7 @@ const atualizado: CaixaMes = {
     ],
   },
 };
+let caixa2026 = atualizado;
 const ids = [1, 2, 3].map(n => String(n).padStart(6, "0"));
 const colaboradores = ["a", "b", "c"].map((id, i) => ({
   id, nome: i < 2 ? "Ficha de exemplo" : "Ficha sem baixa", idPessoa: ids[i],
@@ -69,6 +70,7 @@ function Painel() {
 let div: HTMLDivElement, root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
+  caixa2026 = atualizado;
   div = document.createElement("div");
   document.body.append(div);
   root = createRoot(div);
@@ -117,11 +119,24 @@ it("detalha cada total do caixa com o mesmo mês e separa o acumulado", () => {
     mes={atualizado.mes} pagamentos={[]}/>));
   const cartoes = [...div.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')];
   expect(cartoes).toHaveLength(4);
-  for (const [indice, trecho] of ["Demais despesas de pessoal", "Adiantamentos", "Conta 2.1.14", "Janeiro"].entries()) {
+  for (const [indice, trecho] of ["2.1.4 · Salários", "Adiantamentos", "Conta 2.1.14", "Janeiro"].entries()) {
     act(() => cartoes[indice].click());
     expect(texto(dialogo())).toContain(trecho);
     act(() => dialogo().querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click());
   }
+});
+
+it("discrimina o caixa misto pelo plano e somente pelas baixas posteriores", () => {
+  caixa2026 = {
+    ...atualizado,
+    controle: { ...atualizado.controle!, contas: { "2.1.4": 7500, "2.1.5": 0, "2.1.14": 0 } },
+  };
+  act(() => root.render(<CaixaEmpresa sessao="teste" hoje={leituraAtual} esperada={leituraAtual}
+    mes={atualizado.mes} pagamentos={[]}/>));
+  clicar("Total pago no mêsR$ 105,00Grupo 2.1 do Mubi");
+  const modal = dialogo();
+  expect(texto(modal)).toContain("Plano até 10/01/2026 (R$ 75,00) + baixas posteriores (R$ 30,00)");
+  expect([...modal.querySelectorAll("dl dd")].map(texto)).toEqual(["R$ 75,00", "R$ 30,00", "R$ 105,00"]);
 });
 
 it("encaminha o clique no total parcial da folha ao demonstrativo", () => {
