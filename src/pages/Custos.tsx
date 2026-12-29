@@ -75,7 +75,7 @@ import {
   calcularHoraExtra, minutosDaDuracao, diferencaDoCalculo, valorDigitado,
   horasDecimais, ADICIONAIS_HE, FATOR_HE_PADRAO, DIVISOR_MENSAL_PADRAO, dinheiroAmbiguo } from "@/lib/pontoFolha";
 import { minParaHora } from "@/lib/pontoImport";
-import { somaPorTipo, corDoTipo, TIPOS_PAGAMENTO, TIPOS_ENCARGO } from "@/lib/folha";
+import { somaPorTipo, totalPorColaborador, corDoTipo, TIPOS_PAGAMENTO, TIPOS_ENCARGO } from "@/lib/folha";
 import { buscarPagamentosMubi, buscarHistoricoMubi, competenciasParaTras, sugerirSalarios, sugerirVinculo, tituloPago, norm as normNome, type ContaForaDaFolha, type LinhaMubi, type RespostaMubi, type SugestaoSalario, type NaoCasado, ehOrigemGenerica } from "@/lib/mubiPagamentos";
 import {
   classeMap,
@@ -1234,21 +1234,22 @@ export default function Custos() {
     () => pagsDoMes.filter((p) => !TIPOS_ENCARGO.includes(p.tipo)).reduce((s, p) => s + p.valor, 0),
     [pagsDoMes],
   );
-  const abrirPagoDaFolha = () => {
-    const valores = new Map<string, number>();
-    for (const p of pagsDoMes) {
-      if (TIPOS_ENCARGO.includes(p.tipo)) continue;
-      valores.set(p.colaboradorId, (valores.get(p.colaboradorId) ?? 0) + p.valor);
-    }
+  const abrirValoresDaFolha = (incluirEncargos: boolean) => {
+    const lancamentos = incluirEncargos ? pagsDoMes : pagsDoMes.filter(p => !TIPOS_ENCARGO.includes(p.tipo));
+    const valores = totalPorColaborador(lancamentos, compAtiva);
     const pessoas = [...valores.entries()].sort((a,b) => b[1] - a[1])
       .map(([id]) => d.colabById.get(id)).filter((c): c is NonNullable<typeof c> => !!c);
-    const semFicha = [...valores].filter(([id]) => !d.colabById.has(id));
+    const titulo = incluirEncargos ? "Total pago no mês" : "Pago à equipe";
+    const total = incluirEncargos ? totalMes : pagoMes;
+    const origem = incluirEncargos
+      ? "Soma dos lançamentos da equipe na competência selecionada, incluindo os encargos registrados na tabela. A folha do RH reúne baixas do Mubisys e lançamentos manuais ou legados que compõem essa competência. O Caixa de pessoal usa a data da baixa e inclui despesas coletivas."
+      : "";
     setValorDoMesPorPessoa(new Map());
-    drillBase.abrir("Pago à equipe", pessoas,
-      compLabelLongo(compAtiva) + " · " + formatBRL(pagoMes) +
-      (semFicha.length ? " · Sem ficha " + formatBRL(semFicha.reduce((total, [,valor]) => total + valor, 0)) : ""),
-      { titulo: "Pago", render: c => <span className="tabular-nums">{formatBRL(valores.get(c.id) ?? 0)}</span> });
+    drillBase.abrir(titulo, pessoas, [compLabelLongo(compAtiva), formatBRL(total), origem].filter(Boolean).join(" · "),
+      { titulo: "Pago", render: c => <span className="whitespace-nowrap tabular-nums">{formatBRL(valores.get(c.id) ?? 0)}</span> });
   };
+  const abrirPagoDaFolha = () => abrirValoresDaFolha(false);
+  const abrirTotalDaFolha = () => abrirValoresDaFolha(true);
   const [detalheEstimado, abrirDetalheEstimado] = useState<"provisoes" | "estimado">();
   const fgtsLancadoMes = useMemo(() => pagsDoMes.filter((p) => p.tipo === "FGTS").reduce((s, p) => s + p.valor, 0), [pagsDoMes]);
   const provisoesMes = useMemo(() => calcularEncargos(pagsDoMes.filter(p => p.reservaClt), fgtsLancadoMes), [pagsDoMes, fgtsLancadoMes]);
@@ -2047,7 +2048,7 @@ export default function Custos() {
                         por tipo na largura toda — cabe mais e lê melhor. */}
                     {/* Destaques do mês */}
                     <div className="rh-stats">
-                      <StatCard label="Total pago no mês" value={formatBRL(totalMes)} accent="brand" icon={<Wallet className="h-4 w-4" />} hint={compLabelLongo(compAtiva)} />
+                      <StatCard label="Total pago no mês" value={formatBRL(totalMes)} accent="brand" icon={<Wallet className="h-4 w-4" />} hint="Ver composição por pessoa" onClick={abrirTotalDaFolha} />
                       <StatCard
                         label="Colaboradores pagos"
                         value={pessoasNoMes}
@@ -2101,10 +2102,16 @@ export default function Custos() {
                               <td className="td text-right font-medium text-slate-800">{formatBRL(l.valor)}</td>
                             </tr>
                           ))}
-                          <tr className="bg-slate-50/60">
-                            <td className="td font-semibold text-brand-ink">Total pago no mês</td>
+                          <tr className="relative bg-slate-50/60 hover:bg-slate-100">
+                            <th scope="row" className="td text-left font-semibold text-brand-ink">Total pago no mês</th>
                             <td className="td text-right text-xs text-slate-500">100%</td>
-                            <td className="td text-right font-semibold text-brand-ink">{formatBRL(totalMes)}</td>
+                            <td className="td p-0 text-right">
+                              <button type="button" aria-haspopup="dialog" onClick={abrirTotalDaFolha}
+                                aria-label={`Total pago no mês, ${formatBRL(totalMes)}. Ver valores por pessoa`}
+                                className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap px-2 font-semibold text-brand underline underline-offset-2 after:absolute after:inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
+                                {formatBRL(totalMes)} <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </td>
                           </tr>
                         </tbody>
                       </table>
