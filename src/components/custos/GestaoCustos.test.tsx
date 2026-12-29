@@ -129,6 +129,29 @@ it("parte do setor, distingue homônimos pelo ID, retorna ao grupo e abre o demo
   expect(abrirFicha).toHaveBeenCalledWith("a");
 });
 
+it("abre cada rubrica do custo realizado e mantém o recorte ao voltar da ficha", () => {
+  const total = [...div.querySelectorAll("button")].find(b => texto(b).startsWith("Custo realizado"))!;
+  act(() => total.click());
+  const modal = dialogo();
+  const cartoes = [...modal.querySelectorAll<HTMLButtonElement>(".gc-composicao button")];
+  expect(cartoes).toHaveLength(9);
+  for (const cartao of cartoes) {
+    act(() => cartao.click());
+    expect(cartao.getAttribute("aria-pressed")).toBe("true");
+    expect(texto(modal.querySelector("thead th:last-child")!)).toBe(cartao.querySelector("span")!.textContent);
+  }
+
+  clicar("Honorários e adicionaisR$ 2,00", modal);
+  expect(linhas(modal)).toHaveLength(1);
+  clicar("Ficha de exemplo · " + ids[0], modal);
+  clicar("Voltar à lista", dialogo());
+  expect(texto(dialogo().querySelector("thead th:last-child")!)).toBe("Honorários e adicionais");
+  clicar("Encargos lançados—", dialogo());
+  expect(texto(dialogo())).toContain("Sem valores registrados para esta rubrica.");
+  clicar("Encargos lançados—", dialogo());
+  expect(dialogo().querySelectorAll("thead th")).toHaveLength(9);
+});
+
 it("combina filtros, mantém a parcela individual e suspende estimado e rateio por verba", () => {
   clicar("Pessoas");
   selecionar("Área", "Fábrica");

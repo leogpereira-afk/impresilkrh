@@ -43,11 +43,16 @@ const categorias = [
   ["salarios","Salários"],["adiantamentos","Adiantamentos"],["decimo","13º salário pago"],["adicionais","Honorários e adicionais"],["beneficios","Benefícios"],["outros","Outras verbas"],
   ["encargos","Encargos lançados"],["rateio","Custos gerais rateados"],["realizado","Custo realizado"]
 ] as const;
+type Rubrica = (typeof categorias)[number][0];
 function Seletor({label,value,options,onChange}:{label:string;value:string;options:[string,string][];onChange:(s:string)=>void}){
   return <label className="gc-field">{label}<select value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option value={v} key={v}>{t}</option>)}</select></label>;
 }
-function Composicao({g,brl}:{g:ResumoGestao;brl:Dinheiro}){
-  return <><dl className="gc-composicao">{categorias.map(([k,t])=><div key={k}><dt>{t}</dt><dd>{brl(g[k])}</dd></div>)}</dl>
+function Composicao({g,brl,rubrica,selecionar}:{g:ResumoGestao;brl:Dinheiro;rubrica?:Rubrica;selecionar?:(k:Rubrica)=>void}){
+  return <>{selecionar?<div className="gc-composicao">
+    {categorias.map(([k,t])=><button type="button" key={k} aria-pressed={rubrica===k} onClick={()=>selecionar(k)}>
+      <span>{t}</span><strong>{brl(g[k])}</strong>
+    </button>)}
+  </div>:<dl className="gc-composicao">{categorias.map(([k,t])=><div key={k}><dt>{t}</dt><dd>{brl(g[k])}</dd></div>)}</dl>}
   <p className="gc-info">O realizado soma as verbas individuais, os encargos registrados e a cota das despesas gerais pagas. Um traço indica que falta informação ou que a parcela não se aplica.</p>
   {g.estimado!=null&&<p className="gc-info">Estimativa da folha · {semBase(g)?"A confirmar":brl(g.estimado)} com reservas e FGTS. As provisões de 13º e férias ficam fora do realizado.</p>}</>;
 }
@@ -62,17 +67,19 @@ function Serie({serie,ocultar,brl,abrir}:{serie:MesGestao[];ocultar:boolean;brl:
     </button>)}
   </div>;
 }
-function Lista({linhas,brl,abrir}:{linhas:LinhaGestao[];brl:Dinheiro;abrir:(id:string)=>void}){
-  return <div className="gc-over"><table className="gc-table"><thead><tr><th>Pessoa e ID</th><th>Área / setor</th><th>Vínculo</th><th>Pago</th><th>13º salário</th><th>Honorários e adicionais</th><th>Encargos</th><th>Rateio</th><th>Realizado</th></tr></thead>
-    <tbody>{linhas.map(l=><tr key={l.pessoa.id}>
+function Lista({linhas,brl,abrir,rubrica}:{linhas:LinhaGestao[];brl:Dinheiro;abrir:(id:string)=>void;rubrica?:Rubrica}){
+  const visiveis=rubrica?linhas.filter(l=>l[rubrica]!=null):linhas;
+  const titulo=categorias.find(([k])=>k===rubrica)?.[1];
+  return <div className="gc-over"><table className="gc-table"><thead><tr><th>Pessoa e ID</th><th>Área / setor</th><th>Vínculo</th>{rubrica?<th>{titulo}</th>:<><th>Pago</th><th>13º salário</th><th>Honorários e adicionais</th><th>Encargos</th><th>Rateio</th><th>Realizado</th></>}</tr></thead>
+    <tbody>{visiveis.map(l=><tr key={l.pessoa.id}>
       <th><div className="gc-colaborador"><Foto pessoa={l.pessoa}/><div>
         <button type="button" className="gc-link" onClick={()=>abrir(l.pessoa.id)}>{nome(l.pessoa)} <ChevronRight size={14}/></button>
         <small>{l.cargo}{l.fora?" · Fora do quadro":l.faltas?" · Sem baixa":" · Com baixa"}</small>
       </div></div></th>
-      <td>{l.area}<small>{l.setor}</small></td><td>{l.contrato}</td><td>{brl(l.pago)}</td>
+      <td>{l.area}<small>{l.setor}</small></td><td>{l.contrato}</td>{rubrica?<td><strong>{brl(l[rubrica])}</strong></td>:<><td>{brl(l.pago)}</td>
       <td>{brl(l.decimo)}</td><td>{brl(l.adicionais)}</td><td>{brl(l.encargos)}</td><td>{brl(l.rateio)}</td>
-      <td><strong>{brl(l.realizado)}</strong>{l.realizado!=null&&!l.lancamentos.length&&<small>Só rateio</small>}</td>
-    </tr>)}</tbody></table>{!linhas.length&&<p className="gc-info">Nenhuma pessoa neste recorte.</p>}</div>;
+      <td><strong>{brl(l.realizado)}</strong>{l.realizado!=null&&!l.lancamentos.length&&<small>Só rateio</small>}</td></>}
+    </tr>)}</tbody></table>{!visiveis.length&&<p className="gc-info">{rubrica?"Sem valores registrados para esta rubrica.":"Nenhuma pessoa neste recorte."}</p>}</div>;
 }
 function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGestao;fonte:FonteGestao;comp:string;brl:Dinheiro;ocultar:boolean;abrirFicha?:()=>void}){
   const c=linha.pessoa;
@@ -126,7 +133,7 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
   const [mais,expandir]=useState(false);
   const [de,inicio]=useState("");
   const [ref,referencia]=useState("");
-  const [foco,detalhe]=useState<{mes:string;grupo?:string;pessoa?:string;dim?:Dim;titulo?:string;quadro?:"todos"|"pagos"|"faltas"}>();
+  const [foco,detalhe]=useState<{mes:string;grupo?:string;pessoa?:string;dim?:Dim;titulo?:string;rubrica?:Rubrica;quadro?:"todos"|"pagos"|"faltas"}>();
   const brl:Dinheiro=n=>olho?"••••":n==null?"—":formatBRL(n);
   const [busca,buscar]=useState("");
   const ano=Number(comp.slice(0,4));
@@ -374,13 +381,14 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
       {pessoaDetalhe?<>{foco?.pessoa&&<button type="button" className="gc-link" onClick={()=>detalhe({...foco,pessoa:undefined})}><ArrowLeft size={14}/> Voltar à lista</button>}
         <PessoaDetalhe linha={pessoaDetalhe} fonte={fonte} comp={mesDetalhe.comp} brl={brl} ocultar={olho} abrirFicha={competencias.includes(mesDetalhe.comp)?()=>{escolher(mesDetalhe.comp);abrirFicha(pessoaDetalhe.pessoa.id)}:undefined}/></>:
         <><div className="gc-row"><strong>Pago {brl(grupoDetalhe.pago)}</strong><span>{grupoDetalhe.quadro} no quadro</span><span>{grupoDetalhe.faltas} sem baixa</span><span>{grupoDetalhe.fora} fora do quadro</span></div>
-         {foco?.quadro==="faltas"?<p className="gc-info">O RH ainda não identificou uma baixa individual neste período. Pode haver títulos em aberto ou aguardando vínculo no Mubisys.</p>:<Composicao g={grupoDetalhe} brl={brl}/>}
+         {foco?.quadro==="faltas"?<p className="gc-info">O RH ainda não identificou uma baixa individual neste período. Pode haver títulos em aberto ou aguardando vínculo no Mubisys.</p>:<Composicao g={grupoDetalhe} brl={brl} rubrica={foco?.rubrica}
+           selecionar={rubrica=>detalhe(atual=>atual&&({...atual,rubrica:atual.rubrica===rubrica?undefined:rubrica}))}/>}
          {foco?.grupo&&<details><summary>Histórico do grupo, entradas e saídas</summary>
            <div className="gc-over"><table className="gc-table"><thead><tr><th>Competência</th><th>Quadro</th><th>Admissões</th><th>Saídas</th><th>Pago</th><th>Média paga</th></tr></thead>
              <tbody>{meses.map(s=>{const g=s[foco.dim??dim].find(x=>x.nome===foco.grupo);
                return <tr key={s.comp}><th>{g?acao(compLabel(s.comp),()=>abrirGrupo(g,s.comp)):compLabel(s.comp)}{s.parcial?" *":""}</th><td>{g?.quadro??"—"}</td><td>{g?.linhas.filter(l=>l.pessoa.dataAdmissao?.startsWith(s.comp)).length??"—"}</td><td>{g?.linhas.filter(l=>l.pessoa.dataDesligamento?.startsWith(s.comp)).length??"—"}</td><td>{brl(g?.pago)}</td><td>{g?brl(media(g.pago,g.pagos)):"—"}</td></tr>
              })}</tbody></table></div><p className="gc-info">* Mês parcial. Datas de admissão e desligamento na empresa conforme fichas do grupo atual.</p></details>}
-         <Lista linhas={grupoDetalhe.linhas} brl={brl} abrir={pessoa}/></>}
+         <Lista linhas={grupoDetalhe.linhas} brl={brl} abrir={pessoa} rubrica={foco?.rubrica}/></>}
       </div>
     </Modal>}
   </div>;
