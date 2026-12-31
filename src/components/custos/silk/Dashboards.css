@@ -623,3 +623,55 @@ html.dark .sf-nav button[aria-current] {
     display: none;
   }
 }
+
+.sf-composicao {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.7fr);
+  align-items: start;
+  gap: 18px;
+}
+.sf-origem, .sf-cruzamento {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.sf-origem strong {
+  display: block;
+  font-size: clamp(21px, 2.2cqw, 28px);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.sf-escolher-base {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--sf-bg);
+}
+.sf-escolher-base button {
+  padding: 5px;
+  min-height: 44px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sf-escolher-base [aria-pressed="true"] {
+  background: var(--sf-accent);
+  border-color: var(--sf-teal);
+  color: var(--sf-teal);
+}
+.sf-cruzamento {gap: 5px}
+.sf-cruzamento h4 {margin: 2px 0; font-size: 13px}
+.sf-cruzamento button {justify-content: space-between; flex-wrap: wrap; color: var(--sf-link)}
+.sf-distribuicao {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr));
+  gap: 6px;
+  align-content: start;
+}
+.sf-distribuicao > div, .sf-distribuicao > p {grid-column: 1 / -1}
+.sf-distribuicao .sf-part {min-height: 44px; flex-wrap: wrap; gap: 5px 8px}
+@container (max-width: 710px) {
+  .sf-composicao {grid-template-columns: minmax(0, 1fr); gap: 10px}
+  .sf-origem, .sf-distribuicao {gap: 7px}
+}

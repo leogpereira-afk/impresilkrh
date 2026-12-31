@@ -37,8 +37,12 @@ export function Tabs({
   ativa: ativaProp,
   aoMudar,
   navegacao = "abas",
+  envolverAbas,
+  antesDoPainel,
 }: {
   abas: { id: string; label: string; icon?: React.ReactNode; conteudo: React.ReactNode }[];
+  envolverAbas?: (lista: React.ReactNode) => React.ReactNode;
+  antesDoPainel?: React.ReactNode;
   navegacao?: "abas" | "seletor" | "quebrar";
   inicial?: string;
   // Quando definido, a aba ativa é lembrada (sessionStorage) entre remontagens —
@@ -64,11 +68,7 @@ export function Tabs({
   };
   const atual = abas.find((a) => a.id === ativa) ?? abas[0];
 
-  return (
-    <div>
-      {navegacao === "seletor" && <label className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium">Seção
-        <select className="min-h-10 rounded-lg border border-slate-200 bg-white px-3" value={ativa} onChange={e => mudar(e.target.value)}>{abas.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
-      </label>}
+  const lista = (
       <div role="tablist" aria-label="Seções desta tela" className={cn("rh-tabs mb-3 flex gap-1 border-b border-slate-200", navegacao === "quebrar" ? "grid grid-cols-2 sm:flex sm:flex-wrap" : "overflow-x-auto", navegacao === "seletor" && "hidden")}>
         {abas.map((a, indice) => {
           const ativo = a.id === ativa;
@@ -105,6 +105,14 @@ export function Tabs({
           );
         })}
       </div>
+  );
+  return (
+    <div>
+      {navegacao === "seletor" && <label className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium">Seção
+        <select className="min-h-10 rounded-lg border border-slate-200 bg-white px-3" value={ativa} onChange={e => mudar(e.target.value)}>{abas.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
+      </label>}
+      {envolverAbas ? envolverAbas(lista) : lista}
+      {antesDoPainel}
       <div role="tabpanel" id={`${uid}-painel-${atual?.id}`} aria-labelledby={`${uid}-aba-${atual?.id}`} tabIndex={0} className="min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">{atual?.conteudo}</div>
     </div>
   );

@@ -17,7 +17,9 @@ import { formatDate, tempoDeCasa } from "@/lib/format";
 import { competenciaLabel } from "@/lib/folha";
 import { grupoDoItem, moverMes, type Base } from "@/lib/painelIndividual";
 import { ehSocio } from "@/lib/societario";
-import { mesValido } from "@/lib/painelIndividual";
+import { dataValida, mesValido } from "@/lib/painelIndividual";
+import { pagoNaFolha } from "@/lib/folhaDiariaCobertura";
+import { ComposicaoFolha } from "./ComposicaoFolha";
 import { situacaoDiaria, type MesDiario } from "@/lib/folhaDiaria";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { useColecao } from "@/lib/store";
@@ -182,7 +184,11 @@ function Central({
   oculto,
 }: Props) {
   const [modo, mudar] = useState<Modo>("Executivo");
-  const [base, trocar] = useState<Base>("competencia");
+  // Abrir o mês de pagamento quando houver baixas datadas. Competências
+  // históricas sem data de baixa continuam acessíveis já na primeira leitura.
+  const [base, trocar] = useState<Base>(() => fonte.pagamentos.some(p =>
+    p.pagoEm && dataValida(p.pagoEm) && p.pagoEm <= hoje && p.pagoEm.slice(0, 7) === comp && pagoNaFolha(p)
+  ) ? "baixa" : "competencia");
   const primeiro = competencias.filter(mesValido).sort()[0] || comp;
   const [periodo, ajustar] = useState(() => periodoBI("1", comp, primeiro));
   const [janela, atalho] = useState("1");
@@ -552,6 +558,14 @@ function Central({
     mudar(m);
   };
   const campo = (k: keyof Filtro, v: string) => filtrar((x) => ({ ...x, [k]: v }));
+  const escolherBase = (nova: Base) => {
+    if (nova === base) return;
+    trocar(nova);
+    if (f.dia) {
+      atalho("1");
+      campo("dia", "");
+    }
+  };
   const selecao = (k: keyof Filtro) => {
     const nomes = unica(disponiveis.map((l) => l.id))
       .map((id) => [id, disponiveis.find((l) => l.id === id)!.nome])
@@ -859,13 +873,7 @@ function Central({
                 Base da equipe
                 <select
                   value={base}
-                  onChange={(e) => {
-                    trocar(e.target.value as Base);
-                    if (f.dia) {
-                      atalho("1");
-                      campo("dia", "");
-                    }
-                  }}
+                  onChange={(e) => escolherBase(e.target.value as Base)}
                 >
                   <option value="competencia">Competência · 16 a 15</option>
                   <option value="baixa">Pagamento · baixa</option>
@@ -1107,10 +1115,13 @@ function Central({
       )}
       {modo === "Executivo" && (
         <>
-          <div className="sf-split">
-            {grafico(["pago", "adicionais"])}
-            <Composicao titulo="Composição da folha" itens={verbas} abrir={abrirVerba} />
-          </div>
+          <ComposicaoFolha
+            base={base} periodo={f.dia ? formatDate(f.dia) : periodoTexto}
+            linhas={linhas} verbas={verbas} parcial={selecionado.parcial || erro}
+            dia={!!f.dia} trocar={escolherBase} abrirVerba={abrirVerba} abrir={abrir}
+            verCaixa={empresaInteira && cobertura > 0 ? () => abrirContas() : undefined}
+          />
+          {grafico(["pago", "adicionais"])}
           <Grade dados={grupos} baixar={baixar} limite={6} />
           <div className="sf-row">
             <h3>Origem dos dados</h3>

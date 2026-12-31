@@ -1,0 +1,60 @@
+/* A barra do aplicativo já está fora da área de rolagem. */
+@media screen {
+  #conteudo-rh:has(.rh-barra-financeira) {
+    --recuo-financeiro: 1rem;
+    padding-top: var(--recuo-financeiro);
+    scroll-padding-top: calc(var(--rh-altura-financeiro, 0px) + 12px);
+  }
+  .rh-barra-financeira {
+    position: sticky;
+    top: calc(0px - var(--recuo-financeiro, 0px));
+    z-index: 14;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 5px 0 7px;
+    margin-bottom: 10px;
+    background: var(--bg, var(--imp-papel, white));
+    box-shadow: 0 6px 9px -9px #102e4980;
+  }
+  .rh-barra-financeira .rh-tabs {margin-bottom: 0; scrollbar-width: thin}
+  .rh-barra-financeira [role="status"] {
+    padding: 8px 12px;
+    align-items: center;
+    max-height: 24dvh;
+    overflow: auto;
+    overflow-wrap: break-word;
+  }
+}
+@media screen and (max-width: 639px) {
+  .rh-barra-financeira [role="status"] {
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, 1fr);
+    gap: 6px 10px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .rh-barra-financeira [role="status"] strong {font-size: clamp(14px, 4.2vw, 16px); line-height: 1.25; white-space: nowrap}
+  .rh-barra-financeira [role="status"] button {min-height: 44px; gap: 0}
+  .rh-barra-financeira [role="status"] button svg {margin: 0}
+  .rh-barra-financeira [role="status"] p {margin: 0}
+  .rh-barra-financeira [role="status"] > :last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    justify-content: space-between;
+  }
+}
+@media screen and (max-height: 500px) {
+  .rh-barra-financeira {gap: 3px; padding: 2px 0}
+  .rh-barra-financeira [role="status"] {
+    grid-template-columns: repeat(3, minmax(170px, 1fr));
+    font-size: 12px;
+    padding: 3px 8px;
+    gap: 8px;
+  }
+  .rh-barra-financeira [role="status"] > :last-child {grid-column: auto; display: block}
+  .rh-barra-financeira [role="status"] strong {font-size: 16px; line-height: 1.1}
+  .rh-barra-financeira [role="status"] p {margin: 0}
+  .rh-app .rh-barra-financeira .rh-tabs {padding: 1px 4px}
+}
