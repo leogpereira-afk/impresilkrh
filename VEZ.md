@@ -7,15 +7,15 @@ passar, liberar, aceitar), que monta o commit em cima da origin/main; nunca à
 mão num ramo de trabalho. Regra completa no AGENTS.md (igual ao CLAUDE.md),
 seções 0, 5 e 6.
 
-agente: codex
+agente: ninguem
 desde: 2026-12-31T19:57:39.194Z
 ramo: codex/rh-total-3112
 tarefa: Conferência individual de pagamentos por comprovante no RH
-sessao: codex:39599f45 (rh-total-3112)
+sessao: -
 versao_reservada: -
-arquivos_em_uso: src/lib/vinculosCaixa.ts src/lib/vinculosCaixa.test.ts src/pages/Custos.tsx
+arquivos_em_uso: -
 passou_por: codex
-passou_em: 2026-12-31T14:12:09.038Z
+passou_em: 2026-12-31T20:12:54.605Z
 
 ## Passagem (o que o último agente deixou para o próximo)
 
@@ -26,12 +26,12 @@ alguém, os campos podem estar em "-" enquanto ele trabalha; com a vez livre
 (ninguem), têm de estar todos cheios. "sessao: -" quer dizer que nenhuma
 sessão se registrou ainda: o primeiro `pegar` do mesmo agente a adota.
 
-no_ar: -
-ramos: -
-feito: -
-pela_metade: -
-decisoes: -
-perguntas_ao_dono: -
-nao_fazer: -
-testes: -
-dados: -
+no_ar: 1392774, Deploy 53030032982, Pages conferido no JavaScript servido e na tela. Cache v43. Functions sem alteração, verificadas no Supabase, sync 117, admin-users 87, backup-registros 83, mubi-pagamentos 106, rh-performance 34, rh-programacao 33.
+ramos: codex/rh-comprovantes-3112 integrado à main (+0/-0). gh-pages gerado. Outros ramos com commits próprios aguardam decisão do dono, sem integração nesta vez. codex/cartoes-custo-realizado +1/-8, claude/lucid-clarke-pquyij +1/-625, codex/rh-adicionais-anuais +2/-77, codex/rh-automatico-abertura +1/-65, codex/rh-caixa-publicacao-20261213 +1/-60, codex/rh-importacao-competencia +1/-71, codex/rh-painel-individual +1/-74, codex/rh-revisao-pessoa +1/-68, cursor/cors-allowlist-c111 +1/-43, publicar +2/-507, rh-fluxos-auditoria-20261016 +1/-195.
+feito: 1392774. Conferência opcional por comprovante individual no Financeiro, restrita à direção com permissão de gestão. Compara ficha, titular, período, conta, rubrica e baixa e recusa referências repetidas na mesma lista. Testes em src/lib/vinculosCaixa.test.ts.
+pela_metade: Sem código em andamento. A revisão das respostas do questionário privado ficou separada desta autorização.
+decisoes: Sem regra permanente nova. D-005 preservada, com autorização expressa do dono para confirmar pela tela apenas a seleção conferida.
+perguntas_ao_dono: Documentação complementar indicada na revisão privada. Nenhuma questão de código.
+nao_fazer: Não persistir referência bancária ou nome genérico, reaplicar lotes, somar fichas ao caixa ou corrigir o banco diretamente. O comprovante é conferido pelo responsável fora do aplicativo.
+testes: Node 20, npm ci, npm run verificar (2735 testes, 22 do protocolo e 7 conferências de ID), npm run build, diff --check, conferência da vez, verificação do build publicado e conferência pós-sincronização.
+dados: Sem migrations ou alteração de permissões. Novos vínculos autorizados pelo dono aplicados pela tela e conferidos após a sincronização. Lançamentos anteriores preservados. Nenhuma baixa no ERP.
