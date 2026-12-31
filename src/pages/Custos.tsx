@@ -68,6 +68,7 @@ import { ehSocio } from "@/lib/societario";
 import { faltasDoMes, pagosForaDoQuadro, quadroDoMes, quantosNoQuadro } from "@/lib/quadroNoMes";
 import { emAndamento, motivosDaConsulta, situacaoDiaria } from "@/lib/folhaDiaria";
 import { useFolhaAutomatica } from "@/lib/useFolhaAutomatica";
+import { BarraFinanceira } from "@/components/custos/BarraFinanceira";
 import { ResumoAutomatico } from "@/components/custos/ResumoAutomatico";
 import { obterSessao, useSessao } from "@/lib/session";
 import { contratoDaFicha } from "@/lib/contratoFolha";
@@ -1737,11 +1738,6 @@ export default function Custos() {
             <CaixaEmpresa key={sessaoFinanceira} hoje={hojeFolha} esperada={esperada} sessao={sessaoFinanceira}
               mes={compAtiva} pagamentos={historicoEquipe} />
           )}
-          {aba !== "sync" && sessaoFinanceira && compAtiva >= INICIO_FOLHA_DIARIA && (
-            <ResumoAutomatico mes={compAtiva} cobertura={cobertura} pago={pagoMes} rodada={rodadaDoMes}
-              esperada={esperada} inicial={aguardando || !diaria} falha={semSituacao || leitura.estado === "erro"}
-              parcial={parcial} antesDaJanela={antesDaJanela} onAbrirTotal={abrirPagoDaFolha} />
-          )}
           {aba === "sync" && semSituacao && (
             <p role="status" className="text-xs text-amber-900">O RH tentará consultar a situação da rotina novamente.
               {diaria && " Os dados abaixo são da última leitura disponível."}</p>
@@ -1845,7 +1841,7 @@ export default function Custos() {
       </PageHeader>
 
       {avisoLeitura}
-      {aba !== "gestao" && aba !== "dashboards" && aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
+
 
       <div aria-live="polite" className="mb-3">
             {varrendo && (
@@ -1901,6 +1897,17 @@ export default function Custos() {
           abrirFicha={id=>{setMostrarInativos(true);setColabId(id);setAba("custos");}}/>
       ) : <Tabs
         navegacao="abas"
+        antesDoPainel={aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
+        envolverAbas={lista => (
+          <BarraFinanceira aba={aba}>
+            {aba !== "sync" && aba !== "viagens" && aba !== "adicionais" && !reuniao && sessaoFinanceira && compAtiva >= INICIO_FOLHA_DIARIA && (
+              <ResumoAutomatico mes={compAtiva} cobertura={cobertura} pago={pagoMes} rodada={rodadaDoMes}
+                esperada={esperada} inicial={aguardando || !diaria} falha={semSituacao || leitura.estado === "erro"}
+                parcial={parcial} antesDaJanela={antesDaJanela} onAbrirTotal={abrirPagoDaFolha} />
+            )}
+            {lista}
+          </BarraFinanceira>
+        )}
         ativa={aba}
         aoMudar={setAba}
         abas={[

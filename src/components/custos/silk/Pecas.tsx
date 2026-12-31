@@ -34,7 +34,8 @@ export type Tabela = {
   nota?: string;
 };
 export type Baixar = (titulo: string, colunas: string[], linhas: Celula[][], formato: "pdf" | "xlsx") => void;
-export const cores = ["#087e7b", "#3374cd", "#8461cc", "#c58116", "#c44378", "#4389a9", "#578441", "#a7776a"];
+export const cores = ["#087e7b", "#3374cd", "#8461cc", "#c58116", "#c44378", "#4389a9", "#578441", "#a7776a",
+  "#255581", "#886832", "#be4b2b", "#238d55", "#945685", "#5359c8", "#337d91", "#726054"];
 export const contaNome = (c: string) => {
   const grupos = [
     "",
@@ -72,6 +73,7 @@ export function titulos(linhas: Linha[], titulo = "Detalhamento dos lançamentos
     titulo,
     colunas: [
       "Período",
+      "Competência",
       "Pessoa e ID",
       "Título",
       "Verba",
@@ -85,6 +87,7 @@ export function titulos(linhas: Linha[], titulo = "Detalhamento dos lançamentos
     linhas: linhas.flatMap((l) =>
       l.itens.map(({ p, origem, conta }) => [
         l.mes,
+        p.competencia,
         l.nome,
         idMubiDe(p) || "Sem título ERP",
         p.tipo,
@@ -466,20 +469,21 @@ export function Evolucao({
     </Painel>
   );
 }
-export function Composicao({
-  itens,
-  abrir,
-  titulo,
-}: {
+type Fatias = {
   itens: { nome: string; valor: number | null }[];
   abrir: (n: string) => void;
-  titulo: string;
-}) {
+};
+
+export function Composicao({ titulo, ...props }: Fatias & { titulo: string }) {
+  return <Painel titulo={titulo}><Distribuicao {...props} /></Painel>;
+}
+
+export function Distribuicao({ itens, abrir }: Fatias) {
   const dados = itens.filter((i) => i.valor != null);
   const total = dados.reduce((v, i) => v + i.valor!, 0);
   const positivo = dados.every((i) => i.valor! >= 0) && total > 0;
   return (
-    <Painel titulo={titulo}>
+    <>
       {!dados.length ? (
         <p className="sf-empty">Sem base no período.</p>
       ) : (
@@ -494,7 +498,7 @@ export function Composicao({
                     nameKey="nome"
                     innerRadius="62%"
                     outerRadius="93%"
-                    paddingAngle={2}
+                    paddingAngle={dados.length > 6 ? 0 : 2}
                     isAnimationActive={false}
                     onClick={(_, i) => abrir(dados[i].nome)}
                   >
@@ -517,6 +521,6 @@ export function Composicao({
           ))}
         </>
       )}
-    </Painel>
+    </>
   );
 }

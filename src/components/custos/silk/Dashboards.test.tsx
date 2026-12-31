@@ -198,3 +198,33 @@ it("mantém os relatórios e exporta apenas após a ação do usuário", async (
     "xlsx",
   );
 });
+
+it("inclui pagamentos de outra competência e mostra de onde vieram, sem repetir a baixa", () => {
+  const anterior = {
+    ...pagamentos[0], id: "outro", tipo: "Horas Extras", competencia: "2027-01",
+    dataPagamento: "2027-02-10", pagoEm: "2027-02-11", valor: 10.03,
+  };
+  const ps = [...pagamentos, anterior, { ...anterior, id: "aberto", statusErp: "ABERTO", valor: 500 }];
+  abrir({ fonte: { ...fonte, pagamentos: ps, todos: ps }, historico: ps });
+  const leitura = () => document.querySelector(".sf-composicao")!.textContent?.replace(/\s+/g, " ");
+  expect(leitura()).toContain("2 lançamentos · 2 verbas");
+  expect(leitura()).toContain("110,03");
+  expect(leitura()).toContain("Horas Extras");
+  acionar(".sf-cruzamento button", "Jan/2027");
+  expect(document.querySelectorAll('[role="dialog"] tbody tr')).toHaveLength(1);
+  expect(document.querySelector('[role="dialog"] tbody')?.textContent).toContain("2027-01");
+  act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  acionar(".sf-escolher-base button", "Por competência");
+  expect(leitura()).toContain("1 lançamento · 1 verba");
+  expect(leitura()).not.toContain("Horas Extras");
+  expect(leitura()).toContain("100,00");
+  acionar(".sf-escolher-base button", "Por pagamento");
+  expect(leitura()).toContain("110,03");
+});
+it("mantém registros históricos sem data na competência e não inventa a data da baixa", () => {
+  const ps = [{ ...pagamentos[0], pagoEm: undefined }];
+  abrir({ fonte: { ...fonte, pagamentos: ps, todos: ps }, historico: ps });
+  expect(document.querySelector(".sf-composicao")?.textContent).toContain("Sem data");
+  acionar(".sf-escolher-base button", "Por pagamento");
+  expect(document.querySelector(".sf-composicao")?.textContent).toContain("Sem base no período");
+});
