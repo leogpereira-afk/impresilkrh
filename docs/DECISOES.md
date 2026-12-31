@@ -143,3 +143,9 @@ Registro por Codex. Aplicação em Custos.tsx e components/custos/silk. Compleme
 A direção autorizou nesta conversa a publicação depois dos testes e a aplicação pela tela apenas dos vínculos já conferidos do questionário. A autorização vale para esse lote. Os demais itens aguardam a direção. Preservar a identidade das fichas, manter o vencimento quando a decisão tratar só da baixa e impedir que o mesmo pagamento seja incluído outra vez. Sem escrita no ERP ou ampliação de acesso. Mantidas D-005, D-024, D-026 e D-033.
 
 Registro por Codex em Custos.tsx e revisaoDosTitulos.ts. Ver [Conferência individual](2026-12-31-conferencia-individual.md).
+
+## D-035 · 31/12/2026 · Composição da folha e detalhamento dos adicionais
+
+A direção pediu “essa parte ficar sempre em cima” e “o que tiver destrinchado e pra ficar” na conversa do Financeiro. O resumo mensal e as abas acompanham a rolagem. O gráfico diferencia pagamento e competência. Os adicionais do caixa mostram o detalhe disponível na tela e nas exportações sem alterar títulos. A autorização de publicação da D-033 abrangeu apenas a versão anterior.
+
+Registro por Codex em [Resumo e composição](2026-12-31-resumo-composicao.md). Aplicação em Custos e componentes financeiros. Mantidas D-005, D-024, D-031, D-032 e D-034.

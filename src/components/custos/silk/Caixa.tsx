@@ -1,28 +1,50 @@
 import { useState } from "react";
-import { brlCent, decompor, somar, type CaixaBI } from "@/lib/analisesSilk";
+import { baixasDaConta, detalhesAdicionais, nomeBaixa } from "../adicionaisCaixa";
+import { cent, brlCent, decompor, somar, type CaixaBI } from "@/lib/analisesSilk";
 import { competenciaLabel } from "@/lib/folha";
 import { formatDate } from "@/lib/format";
 import { Grade, Painel, Evolucao, contaNome, moeda, type Tabela, type Baixar } from "./Pecas";
 
 export const categoriasCaixa = ["Salários e adiantamentos", "Adicionais", "Demais despesas"];
-export function contasCaixa(meses: CaixaBI[], categoria = ""): Tabela {
-  const linhas = meses
+export function contasCaixa(meses: CaixaBI[], categoria = "", abrir?: (t: Tabela) => void): Tabela {
+  const contas = meses
     .flatMap((m) =>
       decompor(m).contas.map((a) => {
         const cat = categoriasCaixa[["2.1.4", "2.1.5"].includes(a.codigo) ? 0 : a.codigo === "2.1.14" ? 1 : 2];
-        return { mes: m.mes, cat, codigo: a.codigo, valor: a.valor, ate: m.base?.ate };
+        return { m, cat, codigo: a.codigo, valor: a.valor };
       }),
     )
     .filter((l) => !categoria || l.cat === categoria)
     .sort((a, b) => b.valor - a.valor);
+  const linhas: Tabela["linhas"] = [];
+  const destinos: (() => Tabela)[] = [];
+  const detalhar = contas.some((a) => a.codigo === "2.1.14");
+  for (const { m, codigo, cat, valor } of contas) {
+    const corte = formatDate(m.base?.ate);
+    const baixas = codigo === "2.1.14" ? baixasDaConta(m, codigo) : m.baixas;
+    const detalhes = codigo === "2.1.14" ? detalhesAdicionais(baixas, cent(valor)) : null;
+    const saldo = detalhes?.diferenca;
+    const aviso = !detalhes ? "" : saldo == null ? " · Sem baixas no corte"
+      : saldo !== 0 ? " · Conta menos baixas " + moeda(saldo / 100) : " · " + baixas.length + (baixas.length === 1 ? " baixa" : " baixas");
+    linhas.push([m.mes, contaNome(codigo), cat + aviso, corte, valor, ...(detalhar ? [null] : [])]);
+    destinos.push(() => verBaixas([{ ...m, baixas }], codigo));
+    for (const grupo of detalhes?.verbas ?? []) {
+      const n = grupo.baixas.length;
+      linhas.push([m.mes, grupo.nome, "Adicionais · " + n + (n === 1 ? " baixa" : " baixas"), corte, null, grupo.centavos / 100]);
+      destinos.push(() => ({
+        ...verBaixas([{ ...m, baixas: grupo.baixas }]),
+        titulo: "Baixas · " + grupo.nome,
+      }));
+    }
+  }
   return {
     titulo: categoria || "Composição do caixa",
-    colunas: ["Mês", "Conta", "Grupo", "Corte", "Valor (R$)"],
-    linhas: linhas.map((l) => [l.mes, contaNome(l.codigo), l.cat, formatDate(l.ate), l.valor]),
-    nota:
-      "Total das contas exibidas " +
-      moeda(somar(linhas.map((l) => l.valor))) +
-      ". Os valores do plano podem incluir itens agrupados sem título individual.",
+    colunas: ["Mês", "Conta", "Grupo", "Corte", "Valor (R$)", ...(detalhar ? ["Detalhe (R$)"] : [])],
+    linhas,
+    selecionar: abrir ? (i) => abrir(destinos[i]()) : undefined,
+    nota: "Total das contas " + moeda(somar(contas.map((l) => l.valor))) +
+      ". O plano pode incluir itens agrupados sem título individual." +
+      (detalhar ? " Some apenas a coluna Valor. Detalhe mostra as baixas da conta 2.1.14. (RH) indica a verba na ficha confirmada." : ""),
   };
 }
 export function verBaixas(meses: CaixaBI[], conta = "", situacao = ""): Tabela {
@@ -37,7 +59,7 @@ export function verBaixas(meses: CaixaBI[], conta = "", situacao = ""): Tabela {
         b.id,
         m.mes,
         b.codigo,
-        b.verba,
+        nomeBaixa(b),
         formatDate(b.vencimento),
         formatDate(b.dia),
         b.situacao,
@@ -149,7 +171,7 @@ export function Auditoria({
           iniciais={["plano", "titulos"]}
           abrir={(mes) => {
             mudar(mes);
-            abrir(contasCaixa(meses.filter((x) => x.mes === mes)));
+            abrir(contasCaixa(meses.filter((x) => x.mes === mes), "", abrir));
           }}
         />
       )}
@@ -176,7 +198,7 @@ export function Auditoria({
               <button
                 key={p.nome}
                 className="sf-water"
-                onClick={() => abrir(i === pontos.length - 1 ? contasCaixa([m]) : verBaixas([m], p.codigo))}
+                onClick={() => abrir(i === pontos.length - 1 ? contasCaixa([m], "", abrir) : verBaixas([m], p.codigo))}
               >
                 <span>{p.nome}</span>
                 <span>
