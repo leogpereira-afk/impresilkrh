@@ -137,3 +137,9 @@ Aplicação em app-shell.tsx, visual-rh.css, Colaboradores.tsx e public/sw.js.
 O dono autorizou no chat do RH “fazer todas essas melhorias no financeiro do rh sem perder nenhum dado, testar tudo e subir”. O painel analítico é adicional às consultas e ações existentes. Mantém a separação entre caixa e folha, as regras de acesso, as estimativas apenas para CLT confirmado e a rotina de importação atual. A autorização de publicação é específica para esta entrega.
 
 Registro por Codex. Aplicação em Custos.tsx e components/custos/silk. Complementa D-031 e D-032.
+
+## D-034 · 31/12/2026 · Aplicação de decisões individuais no Financeiro
+
+A direção autorizou nesta conversa a publicação depois dos testes e a aplicação pela tela apenas dos vínculos já conferidos do questionário. A autorização vale para esse lote. Os demais itens aguardam a direção. Preservar a identidade das fichas, manter o vencimento quando a decisão tratar só da baixa e impedir que o mesmo pagamento seja incluído outra vez. Sem escrita no ERP ou ampliação de acesso. Mantidas D-005, D-024, D-026 e D-033.
+
+Registro por Codex em Custos.tsx e revisaoDosTitulos.ts. Ver [Conferência individual](2026-12-31-conferencia-individual.md).

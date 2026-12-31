@@ -1,3 +1,4 @@
+import { competenciasRevisao, lerDecisoes, revisarTitulos, type Decisoes } from "@/lib/revisaoDosTitulos";
 import { selecionarBaixas, previaVinculos, titulosDaPrevia } from "@/lib/vinculosCaixa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
@@ -356,6 +357,7 @@ export default function Custos() {
   // Importação avulsa de comissões, casando por NOME (caso à parte)
   // Prévia de conciliação da folha (subir a mesma planilha: mexe só no diferente).
   const [folhaPrev, setFolhaPrev] = useState<{
+    revisao?: { texto: string; ano: number; itens: Decisoes; linhas: LinhaMubi[] };
     selecao?: {texto:string;ano:number;porComprovante:boolean;lista:ReturnType<typeof selecionarBaixas>};
     diff: DiffPagamentos;
     naoCasados: NaoCasado[];
@@ -653,6 +655,7 @@ export default function Custos() {
    */
   const [selecaoCaixa, setSelecaoCaixa] = useState("");
   const [porComprovante, setPorComprovante] = useState(false);
+  const [porDecisao, setPorDecisao] = useState(false);
   const [atestouExtrato, setAtestouExtrato] = useState(false);
   const anoCaixa=Number(compAtiva.slice(0,4));
   const consultaCaixa=useCaixaAno(anoCaixa,aba==="sync" && podeGerir(sessao) ? sessaoFinanceira : "");
@@ -666,6 +669,29 @@ export default function Custos() {
       const caixa=caixaDaEmpresa(anoCaixa,hojeFolha,esperada,consultaCaixa.dados,pagamentos);
       if (!podeGerir(obterSessao()) || (porComprovante && (!ehMaster(obterSessao()) || !atestouExtrato)))
         throw Error("Confira a autorização e os comprovantes antes de revisar.");
+      if (porDecisao) {
+        if (!porComprovante || !atestouExtrato || !ehMaster(obterSessao())) throw Error("Revise as decisões e os comprovantes.");
+        const itens = lerDecisoes(selecaoCaixa, caixa);
+        const meses = competenciasRevisao(itens);
+        const leitura = await buscarHistoricoMubi(meses, (feitos,total,onde)=>setVarrendo({feitos,total,onde}),
+          ()=>cancelarVarreduraRef.current);
+        const ids = new Set(itens.flatMap(i=>i.anterior ? [i.id,i.anterior] : [i.id]));
+        if (leitura.truncado || leitura.falhas.length || cancelarVarreduraRef.current ||
+            meses.some(m=>!leitura.competenciasLidas.includes(m)) ||
+            leitura.naoPagas.some(l=>ids.has(String(l.idMubi))) || leitura.idsForaDaFolha.some(t=>ids.has(String(t)))) {
+          throw Error("Consulta incompleta ou título divergente. Confira o ERP antes de aplicar.");
+        }
+        const linhas = leitura.linhas.filter(l=>ids.has(String(l.idMubi)));
+        const diff = revisarTitulos(itens,linhas,d.colaboradores,pagamentos,config);
+        const sessaoAgora=obterSessao();
+        if (contexto!==contextoDoUsuario() || !podeGerir(sessaoAgora) || !ehMaster(sessaoAgora) || sessaoAgora?.conferindoAcesso) return;
+        setSalarios([]); setSalariosMarcados(new Set()); setConfirmados(new Set()); setAusentesMarcados(new Set());
+        setFolhaPrev({ diff, naoCasados:[], totalLinhas:itens.length, janela:[...new Set(itens.map(i=>i.comp))].sort(),
+          revisao:{texto:selecaoCaixa, ano:anoCaixa, itens, linhas} });
+        setAtestouExtrato(false);
+        setSelecaoCaixa("");
+        return;
+      }
       const lista=selecionarBaixas(selecaoCaixa,caixa,d.colaboradores,pagamentos,config.titulosForaRh??[],porComprovante);
       const comps=[...new Set(lista.filter(x=>!x.antigo).map(x=>x.comp))].sort();
       const novos:Pagamento[]=[];
@@ -1077,6 +1103,19 @@ export default function Custos() {
     //    esta aplicação ia tocar, gravar por cima apagaria esse trabalho — e o
     //    retrato guardaria como "antes" um valor que já não existia. Aborta e
     //    manda refazer a busca, que é barato.
+    if (folhaPrev.revisao) {
+      const r = folhaPrev.revisao;
+      try {
+        if (!ehMaster(obterSessao()) || r.ano!==anoCaixa || consultaCaixa.erro || !consultaCaixa.dados) throw Error();
+        const atual = caixaDaEmpresa(anoCaixa,hojeFolha,esperada,consultaCaixa.dados,pagamentos);
+        const itens = lerDecisoes(r.texto,atual);
+        const revisado = revisarTitulos(itens,r.linhas,d.colaboradores,pagamentos,config);
+        if (JSON.stringify(itens)!==JSON.stringify(r.itens) || JSON.stringify(revisado)!==JSON.stringify(folhaPrev.diff)) throw Error();
+      } catch {
+        toast("A ficha, o vínculo ou o caixa mudou. Refaça a conferência antes de aplicar.", "erro");
+        return;
+      }
+    }
     if(folhaPrev.selecao){
       const s=folhaPrev.selecao;
       try{
@@ -1110,7 +1149,7 @@ export default function Custos() {
       await executarEdicaoLocal(() => {
         const sessaoAtual = obterSessao();
         if (!preparandoTransacaoLocal() || contexto !== contextoDoUsuario() || !podeGerir(sessaoAtual)
-          || (folhaPrev.selecao?.porComprovante && !ehMaster(sessaoAtual))
+          || ((folhaPrev.revisao || folhaPrev.selecao?.porComprovante) && !ehMaster(sessaoAtual))
           || sessaoAtual?.conferindoAcesso || JSON.stringify(obter("pagamentos")) !== JSON.stringify(pagamentos)
           || JSON.stringify(obter("colaboradores")) !== JSON.stringify(colaboradoresColecao.items)
           || JSON.stringify(obterConfig()) !== JSON.stringify(config)) {
@@ -2973,10 +3012,24 @@ export default function Custos() {
                 <p className="my-2 text-xs">Uma baixa por linha. Informe título, ID da pessoa, valor sem milhar e data de pagamento (AAAA-MM-DD), separados por espaço. Use apenas vínculos já conferidos. O RH verifica o caixa e preserva as fichas existentes.</p>
                 {ehMaster(sessao) && <label className="my-2 flex items-center gap-2 text-sm font-semibold">
                   <input type="checkbox" checked={porComprovante} disabled={buscandoMubi}
-                    onChange={e=>{setPorComprovante(e.target.checked);setAtestouExtrato(false);}}/>
+                    onChange={e=>{setPorComprovante(e.target.checked);setPorDecisao(false);setAtestouExtrato(false);}}/>
                   Conferir por comprovante individual
                 </label>}
-                {ehMaster(sessao) && porComprovante && <p className="my-2 rounded-lg bg-teal-50 p-3 text-xs leading-relaxed text-teal-950">
+                {ehMaster(sessao) && porComprovante && <label className="my-2 flex items-center gap-2 text-sm font-semibold">
+                  <input type="checkbox" checked={porDecisao} disabled={buscandoMubi}
+                    onChange={e=>{setPorDecisao(e.target.checked);setAtestouExtrato(false);}}/>
+                  Aplicar decisões do questionário
+                </label>}
+                {ehMaster(sessao) && porComprovante && porDecisao && <div className="my-3 rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs leading-relaxed text-teal-950">
+                  <p className="font-semibold">Revise cada título antes de gravar</p>
+                  <p>Depois da data de pagamento, informe conta, referência única do comprovante, ação, competência (AAAA-MM), vencimento no RH (AAAA-MM-DD) e nome completo da ficha.</p>
+                  <details className="mt-1"><summary className="cursor-pointer font-semibold">Como preencher a ação</summary>
+                    <p>Use <b>adotar</b> para vincular um adiantamento existente ou <b>baixa</b> para manter o vencimento e confirmar o pagamento de um bônus.</p>
+                    <p>Para substituir um título de salário ou horas extras, use <b>trocar-N@data</b>. Coloque o número antigo no lugar de N e a baixa anterior no formato AAAA-MM-DD ou <b>sem</b> se estiver vazia.</p>
+                    <p>Para incluir na ficha, use <b>salario</b>, <b>alimentacao</b>, <b>produtividade</b> ou <b>bonus</b>. As reclassificações de alimentação e produtividade ficam protegidas contra mudança pela importação.</p>
+                  </details>
+                </div>}
+                {ehMaster(sessao) && porComprovante && !porDecisao && <p className="my-2 rounded-lg bg-teal-50 p-3 text-xs leading-relaxed text-teal-950">
                   Para pagamentos sem identificação direta, acrescente o código da conta, uma referência única do extrato e o nome completo da ficha.
                   Use uma referência sem dados bancários, de 6 a 40 caracteres, iniciada por letra, com letras, números, hífen ou sublinhado.
                   A referência só é comparada dentro desta lista. O RH não consulta o banco nem guarda a referência.
@@ -3378,6 +3431,19 @@ export default function Custos() {
             onAplicar={aplicarFolha}
             onCancelar={() => { if (!salvandoLoteRef.current) fecharPrevia(); }}
             extras={<>
+              {folhaPrev.revisao && <div className="mb-3 rounded-lg bg-teal-50 p-3 text-sm text-teal-950">
+                <h3 className="font-semibold">Decisões do questionário</h3>
+                <p>A prévia contém {folhaPrev.diff.alterados.length} correções em registros existentes e {folhaPrev.diff.novos.length} inclusões.
+                  Somente os itens marcados alteram o RH. Nenhuma baixa será enviada ao Mubisys.</p>
+                <ul className="mt-2 divide-y divide-teal-100">
+                  {folhaPrev.revisao.itens.map(i=><li className="py-1" key={i.id}>
+                    <b>Título {i.id}</b> · {i.tipo} · {compLabel(i.comp)} · {formatBRL(i.centavos/100)} · baixa {formatDate(i.dia)}
+                    {i.anterior ? " · substitui "+i.anterior : i.acao==="adotar" ? " · vínculo no registro existente" :
+                      i.acao==="baixa" ? " · mantém vencimento "+formatDate(i.venc) : " · novo na ficha"}
+                    {i.tipo!==i.origem && " · classificação do ERP: "+i.origem}
+                  </li>)}
+                </ul>
+              </div>}
               {salvandoLote && <p role="status" className="text-sm font-semibold">Salvando a folha neste aparelho. Aguarde a confirmação.</p>}
               {/* Conta de pessoa que o filtro recusou. O filtro é por CÓDIGO e o
                   contador muda código: sem este aviso, a faxina simplesmente
@@ -3647,6 +3713,7 @@ export default function Custos() {
           titulo={`Aplicar ${resumoPrev.contaNoBotao + resumoPrev.silenciosos} alteração(ões)?`}
           mensagem={[
             `Pago à equipe: ${formatBRL(resumoPrev.totalHoje)} → ${formatBRL(resumoPrev.totalDepois)}${resumoPrev.delta !== 0 ? ` (${resumoPrev.delta > 0 ? "+" : "−"}${formatBRL(Math.abs(resumoPrev.delta))})` : ""}.`,
+            folhaPrev.revisao ? "Os pagamentos já existem no ERP. Esta revisão altera apenas as fichas do RH." : "",
             resumoPrev.silenciosos ? `${resumoPrev.silenciosos} mudança(s) só de texto, conta ou id do ERP entram junto.` : "",
             ausentesMarcados.size ? `${ausentesMarcados.size} lançamento(s) serão removidos.` : "",
             salariosMarcados.size ? `${salariosMarcados.size} salário(s) do cadastro serão preenchidos.` : "",
