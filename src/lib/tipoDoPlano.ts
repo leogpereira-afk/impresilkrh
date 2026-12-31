@@ -64,7 +64,7 @@ const POR_NOME: [RegExp, string][] = [
   [/horas? ?extras?|plantao/, "Horas Extras"],
   [/produtividade/, "Incentivo de Produtividade"],
   [/viage/, "Incentivo de Viagens"],
-  [/vale ?transporte|\bvt\b/, "Vale Transporte"],
+  [/vale[ -]?transporte|\bvt\b/, "Vale Transporte"],
   [/estagio|bolsa/, "Estágio/Bolsa"],
   [/uniforme/, "Uniforme"],
   [/alimenta/, "Alimentação"],

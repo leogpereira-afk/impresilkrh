@@ -66,4 +66,6 @@ it("recusa guia e exige série coerente para vale sem nome de origem",()=>{
   expect(()=>titulosDaPrevia(vt,[l],[ant],{})).toThrow();
   expect(()=>titulosDaPrevia(vt,[l],[ant,{...outra,colaboradorId:"b"}],{})).toThrow();
   expect(titulosDaPrevia(vt,[l],[ant,outra],{})).toEqual({"33":"a"});
+  const complemento={...l,descricao:l.descricao+" - menos 5 dias — "+l.descricao};
+  expect(titulosDaPrevia(vt,[complemento],[ant,outra],{})).toEqual({"33":"a"});
 });

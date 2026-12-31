@@ -58,7 +58,7 @@ export function titulosDaPrevia(lista:ReturnType<typeof selecionarBaixas>,linhas
   for(const l of linhas){
     const alvo=lista.find(x=>x.id===String(l.idMubi));
     if(!alvo||alvo.antigo||alvo.codigo!=="2.1.8")continue;
-    const nome=l.descricao.split(/\s+-\s+/)[0].trim().toUpperCase();
+    const nome=l.descricao.split(/\s+[-–—]\s+/)[0].trim().toUpperCase();
     const historico=atuais.filter(x=>x.tipo==="Vale Transporte" && x.descricao?.split(" · ")[0]?.trim().toUpperCase()===nome);
     if(!/^VALE[ -]TRANSPORTE\s+\S+/.test(nome)||l.tipo!=="Vale Transporte"||!l.ehColaborador ||
       (titulos[alvo.id] && titulos[alvo.id]!==alvo.ficha) || historico.some(x=>x.colaboradorId!==alvo.ficha) ||

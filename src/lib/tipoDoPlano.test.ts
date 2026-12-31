@@ -6,6 +6,8 @@ import { juntarForaDaFolha, normalizarLinhas, type LinhaMubi } from "./mubiPagam
 // em 06/09/2026 com `split_part(descricao, ' · ', 2)`. Se o contador criar uma
 // conta nova, ela entra aqui junto com o tipo que o RH espera.
 const MATRIZ_REAL: [string, string][] = [
+  ["2.1.8-Vale-transporte", "Vale Transporte"],
+  ["2.1.8-Uniforme", "Uniforme"],
   ["2.1.1-Salário", "Salário"],
   ["2.1.2-Adiantamento", "Adiantamento"],
   ["2.1.3-Férias", "Férias"],
