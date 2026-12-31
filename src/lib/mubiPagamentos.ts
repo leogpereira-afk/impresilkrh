@@ -469,8 +469,9 @@ export function casarColaboradorComo(
     if (c) return { c, como: "vinculo" };
   }
 
-  const exato = colaboradores.find((c) => norm(c.nome) === alvo);
-  if (exato) return { c: exato, como: "nome" };
+  const exatos = colaboradores.filter(c => norm(c.nome) === alvo);
+  if (exatos.length > 1) return null;
+  if (exatos.length) return { c: exatos[0], como: "nome" };
 
   // Compara pedaço a pedaço, na ordem: o nome do ERP precisa ser o começo do
   // nome do cadastro (ele vem cortado em 30 caracteres). Exige pelo menos dois
@@ -580,12 +581,42 @@ export function casarPelaDescricao(descricao: string, colaboradores: Colaborador
  *  5. origem FGTS/INSS sem CPF → guia paga ao governo, coletiva (rateio);
  *  6. sobrou → "não encontrado", agora COM os títulos linha a linha.
  */
+export function tipoCompraColetiva(l:LinhaMubi) {
+  return !l.ehColaborador && soDigitos(l.cpfCnpj).length===14 &&
+    /\b(EPI|EPIS|EQUIPAMENTOS? DE PROTECAO INDIVIDUAL)\b/.test(norm(l.planoContas));
+}
+
+/** A chave gravada prevalece sobre apelidos. Um documento incompatível nunca vira palpite por nome. */
+export function conflitoDeIdentidade(l:LinhaMubi, c:Colaborador, pessoas:Colaborador[], vinculos:Record<string,string>, titulos:Record<string,string>) {
+  const doc=soDigitos(l.cpfCnpj);
+  if (doc && doc.length!==14) {
+    const donos=pessoas.filter(x=>soDigitos(x.cpf)===doc);
+    if(doc.length!==11 || donos.length>1 || (donos.length ? donos[0].id!==c.id : !!soDigitos(c.cpf))) return "Documento divergente";
+  }
+  const nome=norm(l.nome);
+  if (l.ehColaborador && !doc && !acharPorIdNoTexto(l.nome+" "+(l.descricao||""),mapaDeIds(pessoas)) &&
+      !ehOrigemGenerica(nome) && nome && nome!==norm(c.nome) &&
+      pessoas.some(x=>x.id!==c.id && norm(x.nome)===nome)) return "Nome de outra ficha";
+  const salvos=[titulos[l.idMubi], !ehOrigemGenerica(nome) && vinculos[nome]];
+  if (salvos.some(id=>id && id!==c.id)) return "Vínculo em outra ficha";
+  const texto=l.nome+" "+(l.descricao||"");
+  const indicios=[...texto.matchAll(/\b(?:ID|IDENT(?:IDADE)?)\s*[:#.-]?\s*(\d{6})\b|#(\d{6})\b/gi)];
+  if(indicios.length) {
+    const mapa=mapaDeIds(pessoas);
+    if(indicios.some(m=>mapa.get(m[1]||m[2])?.id!==c.id)) return "Código de pessoa divergente";
+  }
+  const cpfs=[...texto.matchAll(/(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)/g)];
+  if(cpfs.some(m=>soDigitos(m[0])!==soDigitos(c.cpf)))return "Documento divergente";
+  return "";
+}
+
 export function paraRegistros(
   linhas: LinhaMubi[],
   colaboradores: Colaborador[],
   vinculos: Record<string, string>,
   vinculosTitulo: Record<string, string> = {},
-): { registros: Pagamento[]; naoCasados: NaoCasado[]; coletivas: LinhaMubi[]; cpfsAprendidos: { colaboradorId: string; cpf: string }[] } {
+): { impedidos:{titulo:string;motivo:string}[]; registros: Pagamento[]; naoCasados: NaoCasado[]; coletivas: LinhaMubi[]; cpfsAprendidos: { colaboradorId: string; cpf: string }[] } {
+  const impedidos: {titulo:string; motivo:string}[]=[];
   const registros: Pagamento[] = [];
   const porNome = new Map<string, NaoCasado>();
   const coletivas: LinhaMubi[] = [];
@@ -628,6 +659,9 @@ export function paraRegistros(
       (() => { const d = casarPelaDescricao(l.descricao, colaboradores); return d ? { c: d, como: "descricao" as const } : null; })();
     const c = casado?.c ?? null;
 
+    const motivo = tipoCompraColetiva(l) ? "Compra de fornecedor" :
+      c ? conflitoDeIdentidade(l,c,colaboradores,vinculos,vinculosTitulo) : "";
+    if (motivo) { impedidos.push({titulo:String(l.idMubi), motivo}); continue; }
     if (!c) {
       // Sem origem e sem ninguém na descrição: coletiva, como sempre foi.
       if (semOrigem) { coletivas.push(l); continue; }
@@ -662,7 +696,7 @@ export function paraRegistros(
     registros.push(montarPagamento(l, c.id, c, casado!.como));
   }
   return {
-    registros,
+    registros, impedidos,
     naoCasados: [...porNome.values()].sort((a, b) => b.total - a.total),
     coletivas,
     cpfsAprendidos: [...cpfs.entries()].map(([colaboradorId, cpf]) => ({ colaboradorId, cpf })),

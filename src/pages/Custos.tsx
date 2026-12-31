@@ -1,3 +1,5 @@
+import { DivergenciasFinanceiras } from "@/components/custos/DivergenciasFinanceiras";
+import { anterior, chaveSemelhante } from "@/lib/controleFinanceiro";
 import { competenciasRevisao, lerDecisoes, revisarTitulos, type Decisoes } from "@/lib/revisaoDosTitulos";
 import { selecionarBaixas, previaVinculos, titulosDaPrevia } from "@/lib/vinculosCaixa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
@@ -51,7 +53,7 @@ import { EncargosEstimados } from "@/components/custos/encargos-estimados";
 import { VinculosSalvos } from "@/components/custos/vinculos-salvos";
 import { resumoDaEquipe, pesoDaPessoa, porPessoaNoMes, type PessoaNoMes } from "@/lib/provisaoEquipe";
 import { normalizarNome } from "@/lib/renumeracao";
-import { diffAplicavel, mudouSobAPrevia, partesAplicadas, patchDeAplicacao, patchDeDesfazer, planoDeDesfazer, resumoDaPrevia, retratoAntesDeAplicar } from "@/lib/previaFolha";
+import { chaveDoAlarme, diffAplicavel, mudouSobAPrevia, partesAplicadas, patchDeAplicacao, patchDeDesfazer, planoDeDesfazer, resumoDaPrevia, retratoAntesDeAplicar } from "@/lib/previaFolha";
 import { variacaoMensal, sinaisDaCompetencia, type Sinal, type Tom } from "@/lib/custosResumo";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
@@ -81,7 +83,7 @@ import {
   horasDecimais, ADICIONAIS_HE, FATOR_HE_PADRAO, DIVISOR_MENSAL_PADRAO, dinheiroAmbiguo } from "@/lib/pontoFolha";
 import { minParaHora } from "@/lib/pontoImport";
 import { somaPorTipo, totalPorColaborador, corDoTipo, TIPOS_PAGAMENTO, TIPOS_ENCARGO } from "@/lib/folha";
-import { buscarPagamentosMubi, buscarHistoricoMubi, competenciasParaTras, sugerirSalarios, sugerirVinculo, tituloPago, norm as normNome, type ContaForaDaFolha, type LinhaMubi, type RespostaMubi, type SugestaoSalario, type NaoCasado, ehOrigemGenerica } from "@/lib/mubiPagamentos";
+import { conflitoDeIdentidade, tipoCompraColetiva, buscarPagamentosMubi, buscarHistoricoMubi, competenciasParaTras, sugerirSalarios, sugerirVinculo, tituloPago, norm as normNome, type ContaForaDaFolha, type LinhaMubi, type RespostaMubi, type SugestaoSalario, type NaoCasado, ehOrigemGenerica } from "@/lib/mubiPagamentos";
 import {
   classeMap,
   competenciasPlano,
@@ -361,6 +363,7 @@ export default function Custos() {
     revisao?: { texto: string; ano: number; itens: Decisoes; linhas: LinhaMubi[] };
     selecao?: {texto:string;ano:number;porComprovante:boolean;lista:ReturnType<typeof selecionarBaixas>};
     diff: DiffPagamentos;
+    impedidos?: {titulo:string;motivo:string}[];
     naoCasados: NaoCasado[];
     cpfsAprendidos?: { colaboradorId: string; cpf: string }[];
     totalLinhas: number;
@@ -613,7 +616,7 @@ export default function Custos() {
   // prévia de conciliação da planilha — nada é gravado sem o RH confirmar.
   // Monta a prévia de conciliação a partir do que veio do ERP.
   const previaDoMubi = (r: RespostaMubi, vinculos: Record<string, string>, busca?: CoberturaBusca) => {
-    const { registros, naoCasados, coletivas, cpfsAprendidos } = paraRegistrosDoRh(r.linhas, d.colaboradores, vinculos, config.vinculosMubiTitulo ?? {}, config.titulosForaRh ?? []);
+    const { registros, naoCasados, coletivas, cpfsAprendidos, impedidos } = paraRegistrosDoRh(r.linhas, d.colaboradores, vinculos, config.vinculosMubiTitulo ?? {}, config.titulosForaRh ?? []);
     // Compara contra as competências dos REGISTROS, não contra o mês pedido: uma
     // busca pode gerar lançamentos em mais de uma competência e o que ficasse de
     // fora da comparação voltaria como "novo" (duplicata).
@@ -633,13 +636,13 @@ export default function Custos() {
     setConfirmados(new Set());
     setFolhaPrev({
       diff: conciliarDoRh(existentesDaComp, registros, comps, config.titulosForaRh ?? []),
-      naoCasados, cpfsAprendidos, totalLinhas: registros.length,
+      naoCasados, impedidos, cpfsAprendidos, totalLinhas: registros.length,
       janela: [...comps].filter(Boolean).sort(),
       mubi: { linhas: r.linhas, coletivas, truncado: r.truncado, foraDaFolha: r.contasForaDaFolha, foraOmitidas: r.contasForaOmitidas, idsForaDaFolha: r.idsForaDaFolha, naoPagas: r.naoPagas, busca: busca ?? { truncado: r.truncado, pedidas: [r.competencia], lidas: [r.competencia], falhas: [] } },
     });
     // Salário do cadastro sugerido pelo que o ERP pagou. Fica separado da folha:
     // são coisas diferentes e cada uma é aplicada por sua conta.
-    setSalarios(sugerirSalarios(linhasDoRh(r.linhas, config.titulosForaRh), d.colaboradores, vinculos));
+    setSalarios(sugerirSalarios(linhasDoRh(r.linhas, [...config.titulosForaRh??[],...impedidos.map(a=>a.titulo)]), d.colaboradores, vinculos));
     setSalariosMarcados(new Set()); // marcação vale para a lista da tela, não para a pessoa
     setRespostaMubi(null);
   };
@@ -876,31 +879,39 @@ export default function Custos() {
   // no mês que vem esse mesmo nome casa sozinho, em qualquer computador.
   const recomputarPrevia = (vinculos: Record<string, string>, vinculosTitulo: Record<string, string>) => {
     if (!folhaPrev?.mubi) return;
-    const { registros, naoCasados, coletivas, cpfsAprendidos } = paraRegistrosDoRh(folhaPrev.mubi.linhas, d.colaboradores, vinculos, vinculosTitulo, config.titulosForaRh ?? []);
+    const { registros, naoCasados, coletivas, cpfsAprendidos, impedidos } = paraRegistrosDoRh(folhaPrev.mubi.linhas, d.colaboradores, vinculos, vinculosTitulo, config.titulosForaRh ?? []);
     const comps = new Set(registros.map((r) => r.competencia));
     const existentesDaComp = pagamentos.filter(
       (p: Pagamento) => comps.has(p.competencia) || ehDoMubi(p),
     );
     // O vínculo novo pode fazer aparecer (ou sumir) uma sugestão de salário.
-    setSalarios(sugerirSalarios(linhasDoRh(folhaPrev.mubi.linhas, config.titulosForaRh), d.colaboradores, vinculos));
+    setSalarios(sugerirSalarios(linhasDoRh(folhaPrev.mubi.linhas, [...config.titulosForaRh??[],...impedidos.map(a=>a.titulo)]), d.colaboradores, vinculos));
     setSalariosMarcados(new Set());
     setAusentesMarcados(new Set()); // o vínculo pode ter tirado alguém de "ausente"
     setFolhaPrev({
       diff: conciliarDoRh(existentesDaComp, registros, comps, config.titulosForaRh ?? []),
-      naoCasados, cpfsAprendidos, totalLinhas: registros.length,
+      naoCasados, impedidos, cpfsAprendidos, totalLinhas: registros.length,
       janela: [...comps].filter(Boolean).sort(),
       mubi: { ...folhaPrev.mubi, coletivas },
     });
   };
 
-  // Recalcula também quando a decisão persistida chega de outro aparelho.
+  // Um pull sem mudança pode recriar os objetos. Só invalidar a confirmação se os vínculos mudarem.
+  const estadoVinculos=JSON.stringify([config.titulosForaRh,config.vinculosMubi,config.vinculosMubiTitulo]);
   useEffect(() => {
     recomputarPrevia(config.vinculosMubi ?? {}, config.vinculosMubiTitulo ?? {});
     setConfirmados(new Set());
     setConfirmarAplicacao(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.titulosForaRh]);
+  }, [estadoVinculos]);
 
+  const vinculoIncompativel = (id:string, linhas:LinhaMubi[], nomes:Record<string,string>, titulos:Record<string,string>) => {
+    if (!id) return false;
+    const ficha = d.colaboradores.find(c=>c.id===id);
+    if (ficha && linhas.length && linhas.every(l=> !tipoCompraColetiva(l) && !conflitoDeIdentidade(l,ficha,d.colaboradores,nomes,titulos))) return false;
+    toast("Vínculo bloqueado. Confira a origem, o documento e a identificação da pessoa no título.", "erro");
+    return true;
+  };
   const vincularMubi = (nomeMubi: string, colaboradorId: string) => {
     // Origem genérica ("COLABORADORES") é uma leva de gente diferente: vincular
     // a uma pessoa mandaria a leva inteira para ela. Já aconteceu com o sócio.
@@ -913,6 +924,7 @@ export default function Custos() {
     const vinculos = { ...(config.vinculosMubi ?? {}) };
     if (colaboradorId) vinculos[chave] = colaboradorId;
     else delete vinculos[chave];
+    if (vinculoIncompativel(colaboradorId, folhaPrev.mubi.linhas.filter(l=>normNome(l.nome)===chave), vinculos, config.vinculosMubiTitulo??{})) return;
     salvarCfg({ vinculosMubi: vinculos });
     recomputarPrevia(vinculos, config.vinculosMubiTitulo ?? {});
   };
@@ -925,6 +937,7 @@ export default function Custos() {
     const vinculosTitulo = { ...(config.vinculosMubiTitulo ?? {}) };
     if (colaboradorId) vinculosTitulo[idMubi] = colaboradorId;
     else delete vinculosTitulo[idMubi];
+    if (vinculoIncompativel(colaboradorId, folhaPrev.mubi.linhas.filter(l=>l.idMubi===idMubi), config.vinculosMubi??{}, vinculosTitulo)) return;
     salvarCfg({ vinculosMubiTitulo: vinculosTitulo });
     recomputarPrevia(config.vinculosMubi ?? {}, vinculosTitulo);
   };
@@ -985,6 +998,7 @@ export default function Custos() {
     if (!folhaPrev) return null;
     // Título que veio do ERP sem pessoa: existe, só não casou — nunca é "sumiu".
     const semDono = new Set<string>();
+    for (const a of folhaPrev.impedidos??[]) semDono.add(a.titulo);
     for (const n of folhaPrev.naoCasados) for (const t of n.titulos ?? []) semDono.add(String(t.idMubi));
     for (const l of folhaPrev.mubi?.coletivas ?? []) semDono.add(String(l.idMubi));
     // Título que o ERP tem mas cuja conta ficou fora da lista de folha: existe,
@@ -1071,13 +1085,13 @@ export default function Custos() {
   };
 
   const aplicarFolha = () => {
-    if (!folhaPrev || !resumoPrev || salvandoLoteRef.current) return;
+    if (!folhaPrev || !resumoPrev?.podeAplicar || salvandoLoteRef.current || resumoPrev.precisaConfirmar.some(a=>!confirmados.has(chaveDoAlarme(a)))) return;
     // O clique abre a confirmação com o resumo em reais; quem grava é o passo seguinte.
     setConfirmarAplicacao(true);
   };
 
   const aplicarFolhaAgora = async () => {
-    if (!folhaPrev || !resumoPrev || salvandoLoteRef.current) return;
+    if (!folhaPrev || !resumoPrev?.podeAplicar || salvandoLoteRef.current || resumoPrev.precisaConfirmar.some(a=>!confirmados.has(chaveDoAlarme(a)))) return;
     setConfirmarAplicacao(false);
     /* SÓ O QUE ESTÁ MARCADO É GRAVADO.
        Isto aqui pegava o diff CRU, sem filtro. O corte por desmarcados existia
@@ -1621,6 +1635,15 @@ export default function Custos() {
       ].filter(Boolean);
       descricao = [descricao, partes.join(" · ")].filter(Boolean).join(" — ");
     }
+    const emEdicao=pagamentos.find(p=>p.id===lancEditId);
+    if(lancEditId && !emEdicao)return toast("O lançamento mudou. Reabra a ficha.","erro");
+    const candidato:Pagamento={id:lancEditId||"",colaboradorId:colabId,competencia:compAtiva,tipo:lancTipo,
+      valor:Math.round(valor*100)/100,dataPagamento:emEdicao?.dataPagamento||(ehLancHE && heDia ? heDia : compAtiva+"-20"),pagoEm:emEdicao?.pagoEm};
+    const semelhantes=pagamentos.filter(p=>p.id!==lancEditId&&chaveSemelhante(p)===chaveSemelhante(candidato));
+    if(semelhantes.some(p=>p.tipo===lancTipo&&(p.descricao||"").trim().toLowerCase()===(descricao||"Lançamento manual").trim().toLowerCase()))
+      return toast("Já existe uma linha idêntica. Confira o original ou identifique o serviço distinto na descrição.","erro");
+    if(semelhantes.length && !window.confirm("Há outro lançamento com a mesma pessoa, data e valor. Confirma que são serviços distintos?"))return;
+    if(anterior(candidato,d.colabById.get(colabId)) && !window.confirm("Data anterior à admissão. Conferiu o comprovante e o período do serviço?"))return;
     if (lancEditId) {
       // Trocar o tipo de um título do ERP é uma decisão da casa: o ERP
       // classifica pela conta (documento de veículo em "2.1.1-Salário" virava
@@ -2909,6 +2932,8 @@ export default function Custos() {
                 )}
 
 
+                {ehMaster(sessao) && sessaoFinanceira && <DivergenciasFinanceiras key={sessaoFinanceira+compAtiva} comp={compAtiva} fonte={fonteGestao}
+                  regras={config} historico={recuperacoesColecao.items} ocupado={buscandoMubi||salvandoLote||leitura.estado!=="pronta"}/>}
                 <ConferenciaAno pagamentos={pagamentos} pessoas={d.colaboradores} ocupado={buscandoMubi} onBuscarAno={ano => void buscarHistorico(competenciasDoAno(ano))} onBuscarMes={mes => { setComp(mes); void buscarHistorico([mes]); }} />
                 {(config.titulosForaRh ?? []).length > 0 && (
                   <Card><CardHeader title="Não faz parte do RH" /><CardBody>
@@ -3409,6 +3434,7 @@ export default function Custos() {
         for (const n of naoCasados) for (const t of n.titulos ?? []) nomeErpPorTitulo.set(String(t.idMubi), n.nome);
         return (
           <PreviaFolha
+            impedidos={folhaPrev.impedidos}
             resumo={resumoPrev}
             iguais={folhaPrev.diff.iguais.length}
             cobertura={folhaPrev.mubi?.busca}

@@ -17,6 +17,7 @@ import type { Colaborador, Pagamento } from "@/data/types";
 import { chefeDasMudancas, ehManual, ehRenumeracao, fimDaCompetencia, idMubiDe, mudancas, ORDEM_CAMPOS, type CampoMudado, type DiffPagamentos, type Mudanca } from "./custos";
 import { noQuadroEm } from "./quadroNoMes";
 import { ehSocio } from "./societario";
+import { resumoAlertas } from "./controleFinanceiro";
 import { tituloPago } from "./mubiPagamentos";
 
 export type Natureza = CampoMudado | "renumeracao";
@@ -99,7 +100,7 @@ export interface LinhaMes {
 }
 export type NivelAlarme = "bloqueia" | "confirma" | "avisa";
 export interface Alarme {
-  id: "busca-parcial" | "ausente-sem-dono" | "mes-fechado" | "mes-varia" | "muda-pessoa" | "muda-mes" | "muda-tipo" | "fora-do-quadro" | "remocao" | "sem-id-removido";
+  id: "repetido" | "semelhante" | "admissao" | "ambiguo" | "busca-parcial" | "ausente-sem-dono" | "mes-fechado" | "mes-varia" | "muda-pessoa" | "muda-mes" | "muda-tipo" | "fora-do-quadro" | "remocao" | "sem-id-removido";
   nivel: NivelAlarme;
   titulo: string;
   detalhe: string;
@@ -305,6 +306,17 @@ export function resumoDaPrevia(e: EntradaResumo): ResumoDaPrevia {
   // ---- alarmes ----
   const alarmes: Alarme[] = [];
   const soma = (xs: Pagamento[]) => arred(xs.reduce((s, p) => s + num(p.valor), 0));
+  const risco=resumoAlertas(diff,e.gravados,e.colaboradorPor);
+  const sinalizar=(id:Alarme["id"],nivel:NivelAlarme,titulo:string,detalhe:string,ps:Pagamento[])=>{
+    if(!ps.length)return;
+    const ref=ps.slice(0,8).map(p=>idMubiDe(p)||"manual").join(", ");
+    alarmes.push({ id,nivel,titulo,detalhe:detalhe+" Títulos: "+ref+(ps.length>8?"…":""),
+      quantos:ps.length,valor:soma(ps),ids:ps.map(p=>JSON.stringify([p.id,p.colaboradorId,p.dataPagamento,p.pagoEm,p.tipo,p.valor,idMubiDe(p)]))});
+  };
+  sinalizar("repetido","bloqueia","Título já registrado","Desmarque o título repetido e confira a ficha original.",risco.repetidos);
+  sinalizar("ambiguo","bloqueia","Há mais de um registro sem número para o mesmo título","Confira as linhas manuais antes de vincular.",risco.ambiguas);
+  sinalizar("semelhante","confirma","Mesmo dia, valor e pessoa","Confirme que são serviços distintos antes de continuar.",risco.semelhantes);
+  sinalizar("admissao","confirma","Vencimento ou baixa anterior à admissão","Confira a ficha e o período do serviço no comprovante.",risco.anteriores);
   const buscaParcial = !!e.busca && (e.busca.truncado || e.busca.falhas.length > 0 || e.busca.lidas.length < e.busca.pedidas.length);
   if (buscaParcial) {
     const faltou = e.busca!.pedidas.filter((c) => !e.busca!.lidas.includes(c));

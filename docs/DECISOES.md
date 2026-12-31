@@ -155,3 +155,9 @@ Registro por Codex em [Resumo e composição](2026-12-31-resumo-composicao.md). 
 A direção respondeu “subir” e “sim” à pergunta sobre publicar as duas melhorias do Financeiro. Esta autorização cobre a tela da D-035 e suas exportações. Não altera pagamentos, permissões ou a sincronização.
 
 Registro por Codex. Aplicação em Custos e nos componentes financeiros da versão v45.
+
+## D-037 · 31/12/2026 · Conferência de vínculos e verbas
+
+A direção pediu controles preventivos no Financeiro e autorizou "Pode publicar os controles depois dos testes". A revisão dos vínculos exige consulta ao ERP e escolha por título. Nenhuma exclusão automática por igualdade de data e valor. Arquivar um vínculo pessoal de fornecedor preserva a origem e não cria rateio. Mantida D-005 para a confirmação de cada lote.
+
+Registro por Codex em [Controles financeiros](2026-12-31-controles-financeiros.md).

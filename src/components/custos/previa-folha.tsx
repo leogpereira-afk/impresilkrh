@@ -41,6 +41,7 @@ export interface CoberturaBusca { truncado: boolean; pedidas: string[]; lidas: s
  * e o que está bloqueado. Nada aqui grava: quem grava é quem chama `onAplicar`.
  */
 export function PreviaFolha({
+  impedidos = [],
   resumo,
   iguais,
   cobertura,
@@ -63,6 +64,7 @@ export function PreviaFolha({
   onAplicar,
   onCancelar,
 }: {
+  impedidos?: {titulo:string;motivo:string}[];
   resumo: ResumoDaPrevia;
   iguais: number;
   cobertura?: CoberturaBusca;
@@ -186,6 +188,7 @@ export function PreviaFolha({
           </p>
         )}
 
+        {impedidos.length>0&&<details className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950"><summary className="cursor-pointer font-semibold">{impedidos.length} títulos separados para revisão</summary><p>Confira a origem no Mubisys. Estes títulos ficam fora da aplicação.</p>{impedidos.map(a=><p key={a.titulo}>Título {a.titulo} · {a.motivo}</p>)}</details>}
         {/* A frase de dinheiro */}
         <div className="rounded-2xl bg-brand-ink px-4 py-3 text-white">
           <p className="text-xs font-medium uppercase tracking-wide text-white/70">Pago à equipe nos meses da busca</p>

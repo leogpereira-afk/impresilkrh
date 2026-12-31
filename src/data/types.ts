@@ -900,6 +900,7 @@ export interface Pagamento {
  * sync), não na config — a config sobe inteira e é lida por qualquer logado.
  */
 export interface RetratoFolha {
+  autorRevisao?: string;
   id: string;
   em: string;
   competencias: string[];
