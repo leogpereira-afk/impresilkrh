@@ -500,7 +500,9 @@ export async function pull(somenteCadastros = false): Promise<void> {
     // Libera o espaço legado somente depois de guardar e conferir a cópia.
     // Sem isso, manter o retrato antigo e o novo podia estourar a cota do navegador.
     await prepararCopiaAnterior();
-    if (epocaInicio !== epocaDados) return;
+    // A cópia pode terminar depois de uma troca de usuário. Não consulte
+    // a revisão da nova sessão em nome da anterior.
+    if (epocaInicio !== epocaDados || contextoInicio !== contextoDoUsuario()) return;
     let revAtual: number | null = null;
     let revPorColecao: Record<string, number> | null = null;
     // Quais coleções pedir. `null` = todas (primeiro pull, ou servidor antigo

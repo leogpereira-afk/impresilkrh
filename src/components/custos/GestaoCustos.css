@@ -101,3 +101,11 @@
 .gc-composicao button:hover{box-shadow:inset 0 0 0 1px #527294}
 .gc-composicao button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px #30577d;background:#e5eef9}
 .gc-composicao button:focus-visible{outline:2px solid #30577d;outline-offset:2px}
+.gc-total{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border-top:3px solid var(--teal)}
+.gc-total h3 b,.gc-total strong{color:var(--teal)}
+.gc-total h3 b{font-size:clamp(18px,2vw,24px);white-space:nowrap}
+.gc-total .gc-nav{flex-wrap:wrap}
+.gc-total .gc-nav button{min-height:36px;padding:6px 10px}
+.gc-total .gc-soma{padding:10px 14px;background:#eff8f7;color:#15334f;border-radius:10px}
+.gc-total .gc-soma>div:last-child{border-top:1px solid #cee4df;margin-top:6px;padding-top:6px;font-weight:650}
+.gc-total select{max-width:100%;padding:8px;border:1px solid var(--border);border-radius:8px}

@@ -1,3 +1,6 @@
+import { selecionarBaixas, previaVinculos } from "@/lib/vinculosCaixa";
+import { useCaixaAno } from "@/lib/useConsultaFolha";
+import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { GestaoCustos } from "@/components/custos/GestaoCustos";
 import { rateioGestao } from "@/lib/rateioGestao";
 import type { FonteGestao } from "@/lib/gestaoCustos";
@@ -350,6 +353,7 @@ export default function Custos() {
   // Importação avulsa de comissões, casando por NOME (caso à parte)
   // Prévia de conciliação da folha (subir a mesma planilha: mexe só no diferente).
   const [folhaPrev, setFolhaPrev] = useState<{
+    selecao?: {texto:string;ano:number;lista:ReturnType<typeof selecionarBaixas>};
     diff: DiffPagamentos;
     naoCasados: NaoCasado[];
     cpfsAprendidos?: { colaboradorId: string; cpf: string }[];
@@ -644,6 +648,40 @@ export default function Custos() {
    * Reimportar é seguro: título do ERP casa pelo id, então rodar de novo
    * ATUALIZA em vez de criar um segundo lançamento.
    */
+  const [selecaoCaixa, setSelecaoCaixa] = useState("");
+  const anoCaixa=Number(compAtiva.slice(0,4));
+  const consultaCaixa=useCaixaAno(anoCaixa,aba==="sync" && podeGerir(sessao) ? sessaoFinanceira : "");
+  const conferirSelecao=async()=>{
+    if(consultandoRef.current||salvandoLoteRef.current||!consultaCaixa.dados||consultaCaixa.erro)return;
+    const contexto=contextoDoUsuario();
+    consultandoRef.current=true;
+    cancelarVarreduraRef.current=false;
+    setErroMubi("");setBuscandoMubi(true);
+    try{
+      const caixa=caixaDaEmpresa(anoCaixa,hojeFolha,esperada,consultaCaixa.dados,pagamentos);
+      const lista=selecionarBaixas(selecaoCaixa,caixa,d.colaboradores,pagamentos,config.titulosForaRh??[]);
+      const comps=[...new Set(lista.filter(x=>!x.antigo).map(x=>x.comp))].sort();
+      const novos:Pagamento[]=[];
+      if(comps.length){
+        const r=await buscarHistoricoMubi(comps,(feitos,total,onde)=>setVarrendo({feitos,total,onde}),()=>cancelarVarreduraRef.current);
+        if(r.truncado||r.falhas.length||r.competenciasLidas.length!==comps.length||cancelarVarreduraRef.current)
+          throw Error("Consulta incompleta. Tente novamente antes de vincular.");
+        const linhas=r.linhas.filter(l=>lista.some(x=>x.id===String(l.idMubi)&&!x.antigo));
+        if(linhas.some(l=>!l.ehColaborador||!lista.some(x=>x.id===String(l.idMubi)&&x.codigo===l.planoContas.split("-")[0].trim())))
+          throw Error("A origem ou a conta mudou. Confira a seleção.");
+        const entrada=paraRegistrosDoRh(linhas,d.colaboradores,config.vinculosMubi??{},config.vinculosMubiTitulo??{},config.titulosForaRh??[]);
+        novos.push(...conciliarDoRh(pagamentos,entrada.registros,new Set(comps),config.titulosForaRh??[]).novos);
+      }
+      if(contexto!==contextoDoUsuario()||!podeGerir(obterSessao())||obterSessao()?.conferindoAcesso)return;
+      const diff=previaVinculos(lista,novos);
+      setSalarios([]);setSalariosMarcados(new Set());setConfirmados(new Set());setAusentesMarcados(new Set());
+      setFolhaPrev({diff,naoCasados:[],totalLinhas:lista.length,janela:[...new Set(lista.map(x=>x.antigo?.competencia??x.comp))].sort(),
+        selecao:{texto:selecaoCaixa,ano:anoCaixa,lista}});
+      setSelecaoCaixa("");
+    }catch(e){setErroMubi(e instanceof Error?e.message:"Confira a seleção.");}
+    finally{consultandoRef.current=false;setBuscandoMubi(false);setVarrendo(null);}
+  };
+
   const buscarHistorico = async (competenciasEscolhidas?: string[]) => {
     if (consultandoRef.current || salvandoLoteRef.current) return;
     consultandoRef.current = true;
@@ -1029,6 +1067,14 @@ export default function Custos() {
     //    esta aplicação ia tocar, gravar por cima apagaria esse trabalho — e o
     //    retrato guardaria como "antes" um valor que já não existia. Aborta e
     //    manda refazer a busca, que é barato.
+    if(folhaPrev.selecao){
+      const s=folhaPrev.selecao;
+      try{
+        if(s.ano!==anoCaixa||consultaCaixa.erro||!consultaCaixa.dados)throw Error();
+        const atual=caixaDaEmpresa(anoCaixa,hojeFolha,esperada,consultaCaixa.dados,pagamentos);
+        if(JSON.stringify(selecionarBaixas(s.texto,atual,d.colaboradores,pagamentos,config.titulosForaRh??[]))!==JSON.stringify(s.lista))throw Error();
+      }catch{toast("A seleção mudou ou está indisponível. Refaça a conferência.","erro");return;}
+    }
     const mexeramEmbaixo = mudouSobAPrevia(diff, ausentesMarcados, pagamentos as Pagamento[]);
     if (mexeramEmbaixo.length) {
       const sumiram = mexeramEmbaixo.filter((x) => x.motivo === "sumiu").length;
@@ -2895,6 +2941,15 @@ export default function Custos() {
               <p className="text-xs text-slate-500">
                 Use a busca manual para conferir os títulos do mês. A prévia só altera a folha depois da sua confirmação.
               </p>
+              {podeGerir(sessao)&&<details className="mt-3 rounded-xl border p-3">
+                <summary className="cursor-pointer font-semibold text-brand">Conferir vínculos por título · {anoCaixa}</summary>
+                <p className="my-2 text-xs">Uma baixa por linha. Informe título, ID da pessoa, valor sem milhar e data de pagamento (AAAA-MM-DD), separados por espaço. Use apenas vínculos já conferidos. O RH verifica o caixa e preserva as fichas existentes.</p>
+                <textarea className="w-full rounded-lg border p-2 text-sm" aria-label="Lista de títulos conferidos" rows={4}
+                  autoComplete="off" spellCheck={false} value={selecaoCaixa} onChange={e=>setSelecaoCaixa(e.target.value)}/>
+                <button className="btn-outline" type="button" disabled={buscandoMubi||!selecaoCaixa.trim()||!consultaCaixa.dados||consultaCaixa.erro}
+                  onClick={()=>void conferirSelecao()}>Revisar somente a lista</button>
+                {consultaCaixa.erro&&<p role="alert">Caixa indisponível. Aguarde a próxima leitura.</p>}
+              </details>}
               {/* Último mês buscado: some a dúvida de "isso já está atualizado?" */}
               <p className="mt-1 text-[11px] text-slate-400">
                 {config.ultimaBuscaMubi

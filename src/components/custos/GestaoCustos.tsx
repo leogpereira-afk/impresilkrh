@@ -1,3 +1,4 @@
+import { TotalEmpresa } from "./TotalEmpresa";
 import { useMemo, useState } from "react";
 import { Activity, ArrowLeft, ArrowUpRight, BarChart3, Building2, ChevronRight, CircleAlert, Eye, EyeOff, GitCompareArrows, LayoutDashboard, SlidersHorizontal, Users, Wallet } from "lucide-react";
 import type { Colaborador, Pagamento } from "@/data/types";
@@ -144,7 +145,7 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
     [origem,baseData,hoje,ano,caixaAnterior.dados,consulta.dados,historico]);
   const caixa=useMemo(()=>caixaDaEmpresa(ano,hoje,esperada,consulta.dados??[],historico),[ano,hoje,esperada,consulta.dados,historico]);
   const caixaMes=caixa.meses.find(m=>m.mes===comp);
-  const destaque=caixaMes?.oficial ? caixaMes.base : caixaMes?.api ?? caixaMes?.base;
+
   const adicionaisMes=consulta.dados?.find(d=>d.mes===comp&&d.estado==="concluida")?.dados;
   const idsEquipe=new Set(origem.pagamentos.filter(p=>pagoNaFolha(p)&&p.pagoEm?.startsWith(comp+"-")).map(idMubiDe).filter(Boolean));
   const semFicha=adicionaisMes?.empresas?.propria && !adicionaisMes.empresas.conflito && !adicionaisMes.empresas.numero && !adicionaisMes.empresas.ausente
@@ -213,6 +214,9 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
       <Seletor label="Situação" value={f.situacao} options={[["","Todas"],["quadro","No quadro"],["pagos","Com baixa"],["faltas","Sem baixa"],["fora","Fora do quadro"]]} onChange={v=>filtro("situacao",v)}/>
     </div>}
     {faixa}
+    {pag===0 && baseData==="baixa" && !qtd && caixaMes && <TotalEmpresa key={comp} ano={caixa} mes={caixaMes}
+      erro={consulta.erro} lendo={consulta.lendo} ocultar={olho} abrir={operacao} escolher={escolher} disponiveis={competencias}/>}
+    {pag===0 && baseData==="baixa" && qtd>0 && <small>Os valores abaixo seguem os filtros. Limpe os filtros para ver o total da empresa.</small>}
     {!mais&&(f.cargo||f.pessoa||f.situacao||f.tipo||f.contrato)&&<p className="gc-info">Filtros ativos · {[f.cargo,f.contrato,pessoas.find(([id])=>id===f.pessoa)?.[1],f.tipo,({quadro:"No quadro",pagos:"Com baixa",faltas:"Sem baixa",fora:"Fora do quadro"} as Record<string,string>)[f.situacao]].filter(Boolean).join(" · ")}</p>}
     {f.tipo&&<p className="gc-alert">Apenas {f.tipo}. A seleção por verba restringe a lista às pessoas com esse lançamento. O custo total e o rateio ficam disponíveis em Todas as verbas.</p>}
     {!mes.linhas.length&&<div className="gc-alert">Sem pessoas para os filtros deste mês. {acao("Limpar filtros",reset)}</div>}
@@ -225,30 +229,12 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
     </details>}
     {consulta.erro&&<p className="gc-alert">Falha ao consultar o caixa. Confira o rateio antes de usar os totais.</p>}
     {semFicha>0&&baseData==="baixa"&&(pag<=2||pag===5)&&<div className="gc-alert"><CircleAlert size={16}/>
-      <span>Empresa · {semFicha} {semFicha===1?"título de adicionais sem baixa vinculada":"títulos de adicionais sem baixa vinculada"} no RH. Valores pendentes ficam fora das fichas e do rateio.</span>
+      <span>Empresa · {semFicha} {semFicha===1?"título de adicionais sem baixa vinculada":"títulos de adicionais sem baixa vinculada"} no RH. Essas baixas já constam no caixa. Confira o vínculo antes de lançar novamente.</span>
       {!olho&&verAdicionais&&acao("Conferir adicionais",()=>operacao("adicionais"))}</div>}
     {pag===0&&<>
-      {baseData==="baixa" && !qtd && caixaMes && destaque && <section className="gc-card">
-        <div className="gc-row gc-between">
-          <h3>Caixa de pessoal · {brl(destaque.pessoal / 100)}</h3>
-          {!olho && acao("Detalhar baixas", () => operacao("global"))}
-        </div>
-        <p className="gc-info">
-          {caixaMes.posterior ? "Plano e baixas posteriores" : caixaMes.oficial ? "Plano do Mubisys" :
-            !caixaMes.api ? "Relatório da empresa" : consulta.erro || !caixaMes.apiAtual ? "Última leitura do Mubisys" : "Mubisys"} até {formatDate(destaque.ate)} · Inclui encargos e despesas coletivas.
-          {caixaMes.api && <>{" "}{caixaMes.semFicha} sem ficha ({brl(caixaMes.valorSemFicha / 100)}) · {caixaMes.conferir} a conferir ({brl(caixaMes.valorConferir / 100)}).</>}
-        </p>
-        {caixaMes.posterior && caixaMes.controle && <small>Plano até {formatDate(caixaMes.controle.ate)}. Atualize o relatório para conferir as novas faturas.</small>}
-        {caixaMes.oficial && caixaMes.divergente && caixaMes.controle && caixaMes.noCorte && <small>
-          Plano menos títulos até {formatDate(caixaMes.controle.ate)} · {brl((caixaMes.controle.pessoal-caixaMes.noCorte.pessoal)/100)}. Confira em Caixa e folha.
-        </small>}
-        {!caixaMes.oficial && caixaMes.divergente && caixaMes.controle && <small>
-          Relatório até {formatDate(caixaMes.controle.ate)} · {brl(caixaMes.controle.pessoal / 100)} · Confira a diferença em Auditoria.
-        </small>}
-      </section>}
       <div className="gc-kpis">
         {([[Wallet,"Pago à equipe",brl(mes.pago),mes.pagos+" pessoas com pagamento"],
-           [BarChart3,"Custo realizado",brl(mes.realizado),f.tipo?"Selecione todas as verbas":(mes.parcial?"Parcial · ":"")+(mes.rateio==null?"Sem rateio confirmado":mes.encargos==null?"Inclui rateio":"Inclui encargos e rateio")],
+           [BarChart3,"Custo realizado",brl(mes.realizado),f.tipo?"Selecione todas as verbas":(mes.parcial?"Parcial das fichas · ":"Fichas · ")+(mes.rateio==null?"Sem rateio confirmado":mes.encargos==null?"Inclui rateio":"Inclui encargos e rateio")],
            [Users,"Pessoas no quadro",String(mes.quadro),mes.faltas+" sem baixa identificada"],
            [Activity,"Média paga",brl(media(mes.pago,mes.pagos)),"Por pessoa com baixa"]] as const).map(([I,t,v,hint],i)=>
           <button key={t} type="button" onClick={()=>detalhe({mes:comp,titulo:t,quadro:i===2?"todos":undefined})}><span><I size={16}/>{t}</span><b>{v}</b><small>{hint}</small></button>)}

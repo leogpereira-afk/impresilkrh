@@ -355,3 +355,14 @@ it("separa as parcelas do 13º, os honorários e o rateio, mesmo mudando a régu
   expect(linhas()[0]).toContain("R$ 25,00");
   expect(linhas()[0]).not.toContain("R$ 55,00");
 });
+
+it("mantém o total ao navegar entre as quatro abas e protege os valores do histórico",()=>{
+  for(const aba of ["Plano × baixas","Sem ficha","Histórico","Resumo"]){
+    clicar(aba);
+    expect(texto()).toContain("Caixa de pessoal · R$ 80,00");
+    expect(texto()).toContain("Acumulado de 2025");
+  }
+  clicar("Histórico");
+  clicar("Ocultar valores");
+  expect(texto(div.querySelector(".gc-total")!)).not.toContain("R$");
+});
