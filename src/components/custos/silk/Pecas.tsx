@@ -197,7 +197,7 @@ export function Grade({ dados, baixar, limite = 12 }: { dados: Tabela; baixar: B
                   <tr
                     key={i}
                     onClick={dados.selecionar ? () => dados.selecionar?.(i) : undefined}
-                    className={dados.selecionar ? "sf-click" : ""}
+                    className={(dados.selecionar ? "sf-click " : "") + (dados.colunas[dados.colunas.length - 1] === "Detalhe (R$)" && linha[linha.length - 1] != null ? "sf-subconta" : "")}
                   >
                     {linha.map((c, j) => (
                       <td key={j} className={typeof c === "number" ? "sf-num" : ""}>

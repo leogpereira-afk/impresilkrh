@@ -19,6 +19,7 @@ import { grupoDoItem, moverMes, type Base } from "@/lib/painelIndividual";
 import { ehSocio } from "@/lib/societario";
 import { dataValida, mesValido } from "@/lib/painelIndividual";
 import { pagoNaFolha } from "@/lib/folhaDiariaCobertura";
+import { comVerbasDasFichas } from "../adicionaisCaixa";
 import { ComposicaoFolha } from "./ComposicaoFolha";
 import { situacaoDiaria, type MesDiario } from "@/lib/folhaDiaria";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
@@ -48,7 +49,7 @@ import { serieVofSilk, simularSilk, inicialSilk } from "@/lib/cenariosSilk";
 import { exportarSilk } from "@/lib/saidaSilk";
 import { Cenarios } from "./Cenarios";
 import { Explorador } from "./Explorador";
-import { Auditoria, categoriasCaixa, contasCaixa, conciliacao, verBaixas } from "./Caixa";
+import { Auditoria, categoriasCaixa, contasCaixa, conciliacao } from "./Caixa";
 import {
   Cartao,
   Grade,
@@ -214,10 +215,10 @@ function Central({
     a.erro || b.erro || !diario || diario.estado !== "Consulta concluída" || falha || leitura !== "pronta";
   const dados = useMemo(() => [...(a.dados ?? []), ...(b.dados ?? [])], [a.dados, b.dados]);
   const todas = useMemo(
-    () => [
+    () => comVerbasDasFichas([
       ...anosCaixa(ano - 1, hoje, esperada, dados, historico),
       ...anosCaixa(ano, hoje, esperada, dados, historico),
-    ],
+    ], historico),
     [ano, hoje, esperada, dados, historico],
   );
   const criar = useMemo(
@@ -360,6 +361,9 @@ function Central({
             ...(empresa && (!possivel || caixa.some((c) => c.divergente || c.anterior))
               ? ["Cobertura parcial ou divergente. Confira o corte."]
               : []),
+            ...(colunas.includes("Detalhe (R$)") ? [
+              "Some apenas a coluna Valor. Detalhe mostra as baixas de adicionais já consideradas ou em comparação. (RH) identifica o tipo da ficha confirmada.",
+            ] : []),
             "Caixa e folha são leituras separadas. Lotação referente ao cadastro disponível. Valores em reais.",
           ],
         },
@@ -540,7 +544,7 @@ function Central({
         m.parcial ? "Parcial" : "Consultar corte fiscal",
       ]),
     },
-    ...(!qtd ? [conciliacao(caixa), contasCaixa(caixa)] : []),
+    ...(!qtd ? [conciliacao(caixa), contasCaixa(caixa, "", abrir)] : []),
     titulos(linhas),
     {
       titulo: "Planejamento financeiro · agenda de 90 dias",
@@ -715,20 +719,8 @@ function Central({
     campo("dia", "");
   };
   const abrirContas = (categoria = "") => {
-    const tabela = contasCaixa(caixa, categoria);
-    abrir({
-      ...tabela,
-      titulo: "Caixa · " + tabela.titulo,
-      selecionar: (i) => {
-        const [mes, conta] = tabela.linhas[i];
-        abrir(
-          verBaixas(
-            caixa.filter((m) => m.mes === mes),
-            String(conta).split(" · ")[0],
-          ),
-        );
-      },
-    });
+    const tabela = contasCaixa(caixa, categoria, abrir);
+    abrir({ ...tabela, titulo: "Caixa · " + tabela.titulo });
   };
   const anoAte = todas.filter((x) => x.mes >= mesesDoAno(fim) && x.mes <= fim);
   const ultimas = todas
@@ -1149,6 +1141,15 @@ function Central({
       )}
       {modo === "Adicionais" && (
         <>
+          <div className="sf-panel">
+            <div className="sf-row">
+              <h3>Adicionais nas fichas · {moeda(somar(adicionaisTipos.map(v => v.valor)))}</h3>
+              {empresaInteira && cobertura > 0 &&
+                <button type="button" onClick={() => abrirContas("Adicionais")}>Ver conta 2.1.14 por verba</button>}
+            </div>
+            <p className="sf-note">{origem}. As horas extras já estão incluídas nos adicionais.
+              O caixa segue as contas do Mubi e pode incluir pagamentos sem ficha. O 13º tem categoria própria.</p>
+          </div>
           <div className="sf-split">
             {grafico(["adicionais", "extras"])}
             <Composicao titulo="Adicionais · composição" itens={adicionaisTipos} abrir={abrirVerba} />

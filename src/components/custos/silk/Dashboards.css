@@ -675,3 +675,7 @@ html.dark .sf-nav button[aria-current] {
   .sf-composicao {grid-template-columns: minmax(0, 1fr); gap: 10px}
   .sf-origem, .sf-distribuicao {gap: 7px}
 }
+
+.sf-scroll tr.sf-subconta td {color: var(--sf-muted); background: var(--sf-bg)}
+.sf-scroll tr.sf-subconta td:nth-child(2) {padding-left: 22px; color: var(--sf-teal); font-weight: 650}
+.sf-scroll tr.sf-subconta td:last-child {color: var(--sf-ink)}

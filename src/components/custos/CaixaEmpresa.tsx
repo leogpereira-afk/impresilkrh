@@ -7,6 +7,7 @@ import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { adicionais } from "@/lib/adicionaisAno";
+import { baixasDaConta, comVerbasDasFichas, detalhesAdicionais, nomeBaixa } from "./adicionaisCaixa";
 
 const reais = (n: number | null) => n === null ? "—" : formatBRL(n / 100);
 const nomeMes = (mes: string) => MESES_PT[Number(mes.slice(-2)) - 1];
@@ -14,9 +15,6 @@ const rubricas = ["", "Farmácia", "Saúde e segurança", "Contribuições sindi
   "13º salário", "Transporte", "Rescisões", "Estágios", "Uniformes", "FGTS e repasses", "INSS", "Adicionais", "Alimentação e eventos",
   "Treinamentos", "Convênios", "Vagas", "Serviços jurídicos", "Outros benefícios", "Outros adicionais", "Seleção", "Comissão comercial",
   "Transporte avulso", "Auxílio-combustível"];
-const grupos = { ...adicionais, salario: "Salários", adiantamento: "Adiantamentos", decimo: "13º salário", ferias: "Férias",
-  rescisao: "Rescisões", seguranca: "Segurança, EPI e exames", fgts: "Grupo FGTS", inss: "INSS", pessoal: "Outras despesas de pessoal",
-  externo: "Serviços e comissões fora de pessoal" };
 type DetalheCaixa = "mes" | "salarios" | "adicionais" | "acumulado";
 type Props = { sessao: string; hoje: string; esperada: string; mes: string; pagamentos: Pagamento[]; compacto?: boolean };
 
@@ -26,12 +24,14 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   const [filtro, filtrar] = useState("");
   const ano = Number((mes || hoje).slice(0,4));
   const { dados, erro, atualizar } = useCaixaAno(ano, sessao);
-  const caixa = useMemo(() => caixaDaEmpresa(ano, hoje, esperada, dados ?? [], pagamentos),
-    [ano, hoje, esperada, dados, pagamentos]);
+  const caixa = useMemo(() => {
+    const leitura = caixaDaEmpresa(ano, hoje, esperada, dados ?? [], pagamentos);
+    return { ...leitura, meses: comVerbasDasFichas(leitura.meses, pagamentos) };
+  }, [ano, hoje, esperada, dados, pagamentos]);
   const alvo = escolha?.daFolha === mes ? escolha.caixa : mes;
   const atual = caixa.meses.find(m => m.mes === alvo) ?? caixa.meses[caixa.meses.length - 1];
   if (!sessao || ano < 2026 || !atual) return null;
-  const { base, controle, api, noCorte, usarApi, divergente, anterior, linhas, cruzado, salAd } = atual;
+  const { base, controle, api, noCorte, usarApi, divergente, anterior, cruzado, salAd } = atual;
   const fonte = base ? (atual.posterior ? "Plano e baixas posteriores" : atual.oficial ? "Plano do Mubisys" : usarApi ? "Baixas do Mubisys" : "Relatório da empresa") + " até " + formatDate(base.ate) :
     erro ? "Consulta indisponível. O RH tentará novamente." : !dados ? "Consultando o caixa…" :
     atual.semEmpresa ? "A API não confirmou a empresa. Total indisponível." : "Aguardando as baixas da empresa.";
@@ -46,8 +46,8 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   const lidos = recorte.filter(m => m.base);
   const acumulado = lidos.length ? lidos.reduce((n, m) => n + m.base!.pessoal, 0) : null;
   const contas = new Map<string, number>();
-  for (const l of linhas) {
-    const chave = l.codigo + " · " + grupos[l.verba];
+  for (const l of atual.baixas) {
+    const chave = l.codigo + " · " + nomeBaixa(l);
     contas.set(chave,(contas.get(chave) ?? 0) + l.centavos);
   }
   const oficiais = caixa.meses.filter(m=>m.oficial);
@@ -68,14 +68,12 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   let composicao: readonly (readonly [string, number | null])[] = [];
   if (detalhe === "acumulado") composicao = recorte.map(m => [nomeMes(m.mes), m.base?.pessoal ?? null]);
   if (base && detalhe === "salarios") composicao = salarios;
-  if (base && detalhe === "adicionais") {
-    const porVerba = new Map<string, number>();
-    if (usarApi) for (const l of linhas) {
-      if (!Object.prototype.hasOwnProperty.call(adicionais, l.verba)) continue;
-      const nome = grupos[l.verba];
-      porVerba.set(nome, (porVerba.get(nome) ?? 0) + l.centavos);
-    }
-    composicao = porVerba.size ? [...porVerba] : [["Conta 2.1.14", base.adicionais]];
+  const baixasAdicionais = atual.oficial ? baixasDaConta(atual, "2.1.14") :
+    atual.baixas.filter(l => base && l.dia <= base.ate && Object.prototype.hasOwnProperty.call(adicionais, l.verba));
+  const abertura = base ? detalhesAdicionais(baixasAdicionais, base.adicionais) : null;
+  if (base && detalhe === "adicionais" && abertura) {
+    composicao = abertura.verbas.map(g => [g.nome + " · " + g.baixas.length + (g.baixas.length === 1 ? " baixa" : " baixas"), g.centavos]);
+    if (!composicao.length) composicao = [["Conta 2.1.14 · Sem detalhamento no corte", base.adicionais]];
   }
   if (base && detalhe === "mes") {
     if (atual.oficial || usarApi) {
@@ -95,7 +93,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   const baixasDoCartao = base && detalhe && detalhe !== "acumulado" ? atual.baixas.filter(l => {
     if (l.dia > base.ate || l.situacao === "Fora de pessoal") return false;
     if (detalhe === "salarios") return l.verba === "salario" || l.verba === "adiantamento";
-    return detalhe === "mes" || Object.prototype.hasOwnProperty.call(adicionais, l.verba);
+    return detalhe === "mes" || baixasAdicionais.includes(l);
   }).sort((a,b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id)) : [];
   return (
     <section aria-label="Caixa de pessoal da empresa" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -119,6 +117,16 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
           </button>)}
         </div>
         <p className="text-xs leading-5 text-slate-600">O caixa inclui despesas coletivas e segue a data do pagamento. A folha usa vencimentos do dia 16 ao dia 15. Não some as duas visões.</p>
+        {!!abertura?.verbas.length && <details className="rounded-xl border border-slate-200 p-3 text-xs">
+          <summary className="cursor-pointer font-semibold text-brand">Adicionais por verba · {baixasAdicionais.length} {baixasAdicionais.length === 1 ? "baixa" : "baixas"}</summary>
+          <p className="my-2 text-slate-600">Pagamentos até {formatDate(base?.ate)}. (RH) identifica a verba na ficha confirmada.</p>
+          <dl>{abertura.verbas.map(g => <div key={g.nome} className="flex flex-wrap justify-between gap-2 border-t py-2">
+            <dt>{g.nome} · {g.baixas.length} {g.baixas.length === 1 ? "baixa" : "baixas"}</dt>
+            <dd className="font-semibold tabular-nums">{reais(g.centavos)}</dd>
+          </div>)}</dl>
+          {abertura.diferenca != null && abertura.diferenca !== 0 &&
+            <strong className="text-amber-900">Conta menos baixas no corte · {reais(abertura.diferenca)}. Diferença sem atribuição.</strong>}
+        </details>}
         {(erro || anterior) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
           {erro ? "Sem resposta. Veja a data da última leitura disponível." : atual.posterior && controle ?
             "Plano até "+formatDate(controle.ate)+" mais "+reais(atual.posterior.pessoal)+" em baixas posteriores. Confira novas faturas no próximo relatório." : !usarApi
@@ -184,7 +192,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
               <caption className="sr-only">Baixas de {nomeMes(atual.mes)} por título e data de pagamento</caption>
               <thead className="sticky top-0 bg-slate-200"><tr><th>Pagamento</th><th>Título</th><th>Conta</th><th>Vínculo no RH</th><th className="text-right">Valor</th></tr></thead>
               <tbody>{exibidas.map(l => <tr className="border-b border-slate-200" key={l.id + ":" + l.dia}>
-                <td>{formatDate(l.dia)}</td><td>{l.id}</td><td>{l.codigo} · {grupos[l.verba]}</td>
+                <td>{formatDate(l.dia)}</td><td>{l.id}</td><td>{l.codigo} · {nomeBaixa(l)}</td>
                 <td>{l.situacao}</td><td className="text-right">{reais(l.centavos)}</td>
               </tr>)}</tbody>
             </table>
@@ -229,6 +237,11 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
         {detalhe === "mes" && atual.posterior && controle && <p className="mb-3 text-sm text-slate-700">
           Plano até {formatDate(controle.ate)} ({reais(controle.pessoal)}) + baixas posteriores ({reais(atual.posterior.pessoal)}).
         </p>}
+        {detalhe === "adicionais" && abertura && <p className="mb-3 text-xs text-slate-600">
+          As baixas abaixo detalham os adicionais. A indicação (RH) mostra o tipo registrado na ficha confirmada.
+          {abertura.diferenca != null && abertura.diferenca !== 0 &&
+            <strong className="block text-amber-900">Conta menos baixas no corte · {reais(abertura.diferenca)}. Diferença sem atribuição.</strong>}
+        </p>}
         {composicao.length > 0 && <dl className="divide-y divide-slate-100 text-sm">
           {composicao.map(([nome,valor]) => <div className="flex justify-between gap-4 py-2" key={nome}>
             <dt>{nome}</dt><dd className="font-semibold tabular-nums">{reais(valor)}</dd>
@@ -247,7 +260,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
             <table className="w-full whitespace-nowrap text-left tabular-nums [&_th]:p-2 [&_td]:p-2">
               <thead className="sticky top-0 bg-slate-100"><tr><th>Pagamento</th><th>Título</th><th>Conta</th><th>Valor</th></tr></thead>
               <tbody>{baixasDoCartao.map(l => <tr className="border-b border-slate-100" key={l.id + ":" + l.dia}>
-                <td>{formatDate(l.dia)}</td><td>{l.id}</td><td>{l.codigo} · {grupos[l.verba]}</td><td>{reais(l.centavos)}</td>
+                <td>{formatDate(l.dia)}</td><td>{l.id}</td><td>{l.codigo} · {nomeBaixa(l)}</td><td>{reais(l.centavos)}</td>
               </tr>)}</tbody>
             </table>
           </div>
