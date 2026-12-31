@@ -213,9 +213,9 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
       <Seletor label="Verba" value={f.tipo} options={[["","Todas"],...unicos([...fonte.pagamentos.map(p=>p.tipo),f.tipo]).map((t):[string,string]=>[t,t])]} onChange={v=>filtro("tipo",v)}/>
       <Seletor label="Situação" value={f.situacao} options={[["","Todas"],["quadro","No quadro"],["pagos","Com baixa"],["faltas","Sem baixa"],["fora","Fora do quadro"]]} onChange={v=>filtro("situacao",v)}/>
     </div>}
-    {faixa}
     {pag===0 && baseData==="baixa" && !qtd && caixaMes && <TotalEmpresa key={comp} ano={caixa} mes={caixaMes}
       erro={consulta.erro} lendo={consulta.lendo} ocultar={olho} abrir={operacao} escolher={escolher} disponiveis={competencias}/>}
+    {faixa}
     {pag===0 && baseData==="baixa" && qtd>0 && <small>Os valores abaixo seguem os filtros. Limpe os filtros para ver o total da empresa.</small>}
     {!mais&&(f.cargo||f.pessoa||f.situacao||f.tipo||f.contrato)&&<p className="gc-info">Filtros ativos · {[f.cargo,f.contrato,pessoas.find(([id])=>id===f.pessoa)?.[1],f.tipo,({quadro:"No quadro",pagos:"Com baixa",faltas:"Sem baixa",fora:"Fora do quadro"} as Record<string,string>)[f.situacao]].filter(Boolean).join(" · ")}</p>}
     {f.tipo&&<p className="gc-alert">Apenas {f.tipo}. A seleção por verba restringe a lista às pessoas com esse lançamento. O custo total e o rateio ficam disponíveis em Todas as verbas.</p>}

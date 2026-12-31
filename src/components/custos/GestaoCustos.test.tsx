@@ -9,6 +9,8 @@ import type { FonteGestao } from "@/lib/gestaoCustos";
 import { compLabel, compLabelLongo } from "@/lib/custos";
 import { GestaoCustos } from "./GestaoCustos";
 import { CaixaEmpresa } from "./CaixaEmpresa";
+import { TotalEmpresa } from "./TotalEmpresa";
+import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/lib/useConsultaFolha", () => ({
@@ -365,4 +367,51 @@ it("mantém o total ao navegar entre as quatro abas e protege os valores do hist
   clicar("Histórico");
   clicar("Ocultar valores");
   expect(texto(div.querySelector(".gc-total")!)).not.toContain("R$");
+});
+
+it("destaca na entrada a composição por conta e permite conferir as baixas por natureza",()=>{
+  caixa2026={
+    ...atualizado,
+    controle:{...atualizado.controle!,contas:{"2.1.4":7500,"2.1.5":0,"2.1.14":0}},
+    dados:{...atualizado.dados!,outras:[...atualizado.dados!.outras!,
+      {...atualizado.dados!.outras![0],id:"guia",codigo:"2.1.12.1",verba:"fgts",centavos:500,dia:leituraAtual},
+      {...atualizado.dados!.outras![0],id:"refeicao",codigo:"2.1.15.1",verba:"pessoal",centavos:1000,dia:leituraAtual}
+    ]}
+  };
+  act(()=>root.render(<GestaoCustos fonte={fonte} comp={atualizado.mes} competencias={[atualizado.mes]} escolher={vi.fn()}
+    sessao="teste" hoje={leituraAtual} esperada={leituraAtual} historico={[]} leitura="pronta" falha={false} plano="erp"
+    abrirAba={abrirAba} abrirFicha={abrirFicha}/>));
+  const painel=div.querySelector(".gc-total")!;
+  const indicadores=[...painel.querySelectorAll(".gc-caixa-kpis b")].map(texto);
+  expect(indicadores).toEqual(["Caixa de pessoal · R$ 120,00","R$ 105,00","R$ 0,00","R$ 120,00"]);
+  expect(painel.querySelectorAll(".gc-barra i")).toHaveLength(3);
+  clicar("EncargosR$ 5,00",painel);
+  expect(linhas(painel)).toHaveLength(1);
+  expect(linhas(painel)[0]).toContain("guia");
+  clicar("Sem ficha",painel);
+  const select=painel.querySelector<HTMLSelectElement>('select[aria-label="Natureza das baixas"]')!;
+  expect(linhas(painel)).toHaveLength(4);
+  for(const [tipo,esperadas] of [["Possíveis coletivas",1],["Encargos",1],["Possíveis individuais",2],["",4]] as const){
+    act(()=>{select.value=tipo;select.dispatchEvent(new Event("change",{bubbles:true}))});
+    expect(linhas(painel)).toHaveLength(esperadas);
+  }
+  selecionar("Setor","Corte");
+  expect(div.querySelector(".gc-total")).toBeNull();
+  clicar("Limpar");
+  selecionar("Período","competencia");
+  expect(div.querySelector(".gc-total")).toBeNull();
+});
+
+it("separa o acumulado até o mês selecionado da soma anual e indica lacunas",()=>{
+  const dia="2026-03-31";
+  const marco:CaixaMes={...atualizado,mes:"2026-03",rodada:dia,
+    controle:{ate:dia,salario:1500,adiantamento:0,adicionais:0,pessoal:1500,contas:{"2.1.4":1500,"2.1.5":0,"2.1.14":0}},
+    dados:{...atualizado.dados!,em:dia,ate:dia,outras:[{...atualizado.dados!.outras![0],id:"teste-c",dia,centavos:1500}]}};
+  const ano=caixaDaEmpresa(2026,dia,dia,[atualizado,marco],[]);
+  act(()=>root.render(<TotalEmpresa ano={ano} mes={ano.meses[0]} ocultar={false} erro={false} lendo={false}
+    abrir={abrirAba} escolher={vi.fn()} disponiveis={[atualizado.mes,marco.mes]}/>));
+  expect(texto(div.querySelector(".gc-caixa-top")!)).toContain("Acumulado de 2026 · 2 de 12 meses com dadosR$ 125,00");
+  expect(texto(div.querySelector(".gc-caixa-kpis button:last-child")!)).toContain("Acumulado até JaneiroR$ 110,00");
+  clicar("Histórico");
+  expect(linhas()[1]).toContain("Indisponível");
 });

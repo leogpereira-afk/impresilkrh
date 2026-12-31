@@ -101,11 +101,51 @@
 .gc-composicao button:hover{box-shadow:inset 0 0 0 1px #527294}
 .gc-composicao button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px #30577d;background:#e5eef9}
 .gc-composicao button:focus-visible{outline:2px solid #30577d;outline-offset:2px}
-.gc-total{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border-top:3px solid var(--teal)}
-.gc-total h3 b,.gc-total strong{color:var(--teal)}
-.gc-total h3 b{font-size:clamp(18px,2vw,24px);white-space:nowrap}
+.gc-total{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;--pad:16px;padding:0 var(--pad) 12px}
+.gc-total strong{color:var(--teal)}
 .gc-total .gc-nav{flex-wrap:wrap}
 .gc-total .gc-nav button{min-height:36px;padding:6px 10px}
 .gc-total .gc-soma{padding:10px 14px;background:#eff8f7;color:#15334f;border-radius:10px}
 .gc-total .gc-soma>div:last-child{border-top:1px solid #cee4df;margin-top:6px;padding-top:6px;font-weight:650}
 .gc-total select{max-width:100%;padding:8px;border:1px solid var(--border);border-radius:8px}
+.gc-caixa-top{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;background:var(--ink);padding:11px var(--pad);color:white;border-radius:13px 13px 0 0;margin-inline:calc(-1 * var(--pad))}
+.gc-caixa-top>div:first-child{flex:1 1 auto}
+.gc-caixa-top h3{display:flex;align-items:center;gap:8px;color:white}
+.gc-caixa-top small{color:#d5e5ee}
+.gc-caixa-top strong{font-size:17px;color:white}
+.gc-caixa-top .gc-outline{min-height:34px;font-size:12px;padding:6px 10px;border:1px solid #88a4bf;color:white;background:#ffffff0a}
+.gc-caixa-top .gc-outline:hover{background:#ffffff20}
+.gc-caixa-kpis,.gc-gastos,.gc-linhas-caixa{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.gc-caixa-kpis button{display:grid;gap:4px;align-content:space-between;text-align:left;font-size:12px;font-weight:600;min-width:0;padding:12px;border-radius:10px;background:#e6f7f3;color:#045d51}
+.gc-caixa-kpis button:nth-child(2){background:#ecf4ff;color:#204f8d}
+.gc-caixa-kpis button:nth-child(3){background:#f4eeff;color:#573386}
+.gc-caixa-kpis button:nth-child(4){background:#fff4e5;color:#834111}
+.gc-caixa-kpis button>span{display:flex;align-items:center;justify-content:space-between;gap:3px}
+.gc-caixa-kpis small{color:inherit;font-weight:450}
+.gc-caixa-kpis b{font-size:clamp(17px,1.55vw,24px);line-height:1.25;font-weight:700;letter-spacing:-.04em;overflow-wrap:anywhere}
+.gc-gastos{gap:4px 12px}
+.gc-gastos button,.gc-linhas-caixa button{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 6px;font-size:12px;text-align:left;border-radius:7px;padding:6px}
+.gc-gastos button>span:first-child{color:var(--mut)}
+.gc-gastos b,.gc-linhas-caixa b{font-weight:650}
+.gc-barra{width:100%;display:block;background:#eaf0f6;border-radius:4px;overflow:hidden}
+.gc-barra i{display:block;height:6px;min-width:1px;border-radius:4px}
+.gc-caixa-kpis button:enabled:hover,.gc-gastos button:hover,.gc-linhas-caixa button:hover{box-shadow:inset 0 0 0 1px currentColor}
+.gc-total :is(.gc-caixa-kpis,.gc-gastos,.gc-linhas-caixa) button[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+.gc-detalhe-caixa{background:#f3f7fb;border-radius:10px;padding:9px 12px;min-width:0}
+.gc-linhas-caixa{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:5px}
+.gc-linhas-caixa button{padding:9px;background:white}
+.gc-titulos{max-height:320px}
+@media(max-width:1160px){.gc-gastos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:890px){.gc-caixa-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){
+  .gc-total{--pad:10px;gap:8px}
+  .gc-caixa-top{gap:8px}.gc-caixa-top>div:first-child{width:100%}
+  .gc-caixa-top>div:nth-child(2){flex:1 1 150px}.gc-caixa-top h3{font-size:14px}
+  .gc-caixa-kpis button{padding:9px;gap:3px;font-size:11.5px}
+  .gc-caixa-kpis b{font-size:clamp(14px,4vw,18px)}
+  .gc-caixa-kpis button svg{display:none}
+  .gc-gastos{gap:2px 5px}.gc-gastos button{font-size:11.5px;flex-direction:column;padding:6px;gap:2px}
+  .gc-total .gc-nav button{padding:5px 6px;font-size:12px;flex-basis:40%}
+  .gc-total select{width:100%;min-width:0}
+}
+@media(max-width:340px){.gc-caixa-kpis,.gc-gastos{grid-template-columns:1fr}}

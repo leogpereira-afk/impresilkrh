@@ -1,4 +1,4 @@
-import { selecionarBaixas, previaVinculos } from "@/lib/vinculosCaixa";
+import { selecionarBaixas, previaVinculos, titulosDaPrevia } from "@/lib/vinculosCaixa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { GestaoCustos } from "@/components/custos/GestaoCustos";
@@ -213,7 +213,9 @@ export default function Custos() {
   const [parametros] = useSearchParams();
   const localizacao = useLocation();
   const visaoInicial = parametros.get("aba") === "gestao" ? parametros.get("visao") : null;
-  const aba = (abaSalva === "sync" && parametros.get("aba") !== "sync") ||
+  // O menu Financeiro sempre abre o resumo da empresa. Um link explícito
+  // continua levando à aba solicitada, inclusive em voltar/avançar.
+  const aba = !parametros.get("aba") || (abaSalva === "sync" && parametros.get("aba") !== "sync") ||
     (abaSalva === "societarias" && !ehMaster(sessao)) ? "gestao" : abaSalva;
   const [reuniao, setReuniao] = useState(false);
   // Declarado aqui em cima porque o quadro do mês (ativosOrdenados) precisa dele.
@@ -669,7 +671,8 @@ export default function Custos() {
         const linhas=r.linhas.filter(l=>lista.some(x=>x.id===String(l.idMubi)&&!x.antigo));
         if(linhas.some(l=>!l.ehColaborador||!lista.some(x=>x.id===String(l.idMubi)&&x.codigo===l.planoContas.split("-")[0].trim())))
           throw Error("A origem ou a conta mudou. Confira a seleção.");
-        const entrada=paraRegistrosDoRh(linhas,d.colaboradores,config.vinculosMubi??{},config.vinculosMubiTitulo??{},config.titulosForaRh??[]);
+        const titulos=titulosDaPrevia(lista,linhas,pagamentos,config.vinculosMubiTitulo??{});
+        const entrada=paraRegistrosDoRh(linhas,d.colaboradores,config.vinculosMubi??{},titulos,config.titulosForaRh??[]);
         novos.push(...conciliarDoRh(pagamentos,entrada.registros,new Set(comps),config.titulosForaRh??[]).novos);
       }
       if(contexto!==contextoDoUsuario()||!podeGerir(obterSessao())||obterSessao()?.conferindoAcesso)return;
