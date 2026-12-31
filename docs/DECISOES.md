@@ -149,3 +149,9 @@ Registro por Codex em Custos.tsx e revisaoDosTitulos.ts. Ver [Conferência indiv
 A direção pediu “essa parte ficar sempre em cima” e “o que tiver destrinchado e pra ficar” na conversa do Financeiro. O resumo mensal e as abas acompanham a rolagem. O gráfico diferencia pagamento e competência. Os adicionais do caixa mostram o detalhe disponível na tela e nas exportações sem alterar títulos. A autorização de publicação da D-033 abrangeu apenas a versão anterior.
 
 Registro por Codex em [Resumo e composição](2026-12-31-resumo-composicao.md). Aplicação em Custos e componentes financeiros. Mantidas D-005, D-024, D-031, D-032 e D-034.
+
+## D-036 · 31/12/2026 · Publicação do resumo, da composição e dos adicionais
+
+A direção respondeu “subir” e “sim” à pergunta sobre publicar as duas melhorias do Financeiro. Esta autorização cobre a tela da D-035 e suas exportações. Não altera pagamentos, permissões ou a sincronização.
+
+Registro por Codex. Aplicação em Custos e nos componentes financeiros da versão v45.
