@@ -131,3 +131,9 @@ aplicativo do painel aos dois formatos, mantendo conteúdos, ações e permissõ
 
 Fonte no pedido do dono em conversa de 28/12/2026. Registro por Codex.
 Aplicação em app-shell.tsx, visual-rh.css, Colaboradores.tsx e public/sw.js.
+
+## D-033 · 31/12/2026 · Dashboards do Financeiro do RH
+
+O dono autorizou no chat do RH “fazer todas essas melhorias no financeiro do rh sem perder nenhum dado, testar tudo e subir”. O painel analítico é adicional às consultas e ações existentes. Mantém a separação entre caixa e folha, as regras de acesso, as estimativas apenas para CLT confirmado e a rotina de importação atual. A autorização de publicação é específica para esta entrega.
+
+Registro por Codex. Aplicação em Custos.tsx e components/custos/silk. Complementa D-031 e D-032.

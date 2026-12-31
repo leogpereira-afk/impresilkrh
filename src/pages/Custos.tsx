@@ -11,7 +11,7 @@ import { AdicionaisAno } from "@/components/custos/AdicionaisAno";
 import { ConferenciaAno } from "@/components/custos/conferencia-ano";
 import { competenciasDoAno } from "@/lib/conferenciaSincronizacao";
 import { respostaDoHistorico } from "@/lib/historicoMubiPrevia";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Wallet,
@@ -136,7 +136,8 @@ const TOM_CLASSES: Record<Tom, string> = {
 let ultimaFalhaMubi: { competencia: string; em: number } | null = null;
 const ESPERA_APOS_FALHA_MS = 30 * 60 * 1000;
 
-const ABAS = ["gestao", "custos", "global", "adicionais", "encargos", "societarias", "relatorios", "sync", "viagens"];
+const Dashboards = lazy(() => import("@/components/custos/silk/Dashboards"));
+const ABAS = ["gestao", "dashboards", "custos", "global", "adicionais", "encargos", "societarias", "relatorios", "sync", "viagens"];
 
 export default function Custos() {
   const sessao = useSessao();
@@ -804,7 +805,7 @@ export default function Custos() {
   // abertura, respeitando o intervalo de 6 horas para a mesma competência.
   const jaBuscouRef = useRef(false);
   useEffect(() => {
-    if (leitura.estado !== "pronta" || aba === "adicionais" || aba === "gestao" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
+    if (leitura.estado !== "pronta" || aba === "adicionais" || aba === "gestao" || aba === "dashboards" || jaBuscouRef.current || !compAtiva || !podeGerir(sessao) || !diaria) return;
     if (compAtiva >= INICIO_FOLHA_DIARIA || diaria.some(m => m.competencia === compAtiva)) {
       jaBuscouRef.current = true;
       return;
@@ -831,7 +832,7 @@ export default function Custos() {
   // uma tentativa por mês a cada 6 horas; falha fica quieta e espera.
   const planoAutoRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (leitura.estado !== "pronta" || aba === "adicionais" || aba === "gestao" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
+    if (leitura.estado !== "pronta" || aba === "adicionais" || aba === "gestao" || aba === "dashboards" || !compAtiva || !podeGerir(sessao) || buscandoPlano) return;
     if (planoAutoRef.current.has(compAtiva)) return;
     const temFolha = (pagamentos as Pagamento[]).some((p) => p.competencia === compAtiva);
     const temPlano = (planoContas as ContaPlano[]).some((p) => p.competencia === compAtiva);
@@ -1787,9 +1788,11 @@ export default function Custos() {
         title="Financeiro do RH"
         className="gc-head"
       >
+        {sessaoFinanceira && aba !== "dashboards" && !reuniao && <button className="btn-secondary" onClick={()=>setAba("dashboards")}>Dashboards</button>}
         <label>Área financeira
-          <select value={aba} disabled={aba === "gestao" && reuniao} onChange={e=>setAba(e.target.value)}>
+          <select value={aba} disabled={(aba === "gestao" || aba === "dashboards") && reuniao} onChange={e=>setAba(e.target.value)}>
             <option value="gestao">Painel de gestão</option>
+            {sessaoFinanceira && <option value="dashboards">Dashboards</option>}
             <option value="global">Caixa e folha</option>
             <option value="custos">Por pessoa</option>
             <option value="adicionais">Adicionais do ano</option>
@@ -1803,7 +1806,7 @@ export default function Custos() {
       </PageHeader>
 
       {avisoLeitura}
-      {aba !== "gestao" && aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
+      {aba !== "gestao" && aba !== "dashboards" && aba !== "viagens" && aba !== "adicionais" && aba !== "custos" && faixaCompetencia}
 
       <div aria-live="polite" className="mb-3">
             {varrendo && (
@@ -1839,7 +1842,17 @@ export default function Custos() {
                 onClick={() => void buscarHistorico(repetirMeses)}>Tentar de novo · {repetirMeses.length} mês(es)</button>}
             </div>}
       </div>
-      {aba === "gestao" ? (
+      {aba === "dashboards" ? (
+        !sessaoFinanceira ? <p role="status">A consulta gerencial exige acesso do RH.</p> :
+        !compAtiva || !competencias.length ? <EmptyState title={tituloVazio} description={textoVazio}/> :
+        <Suspense fallback={<p role="status">Carregando dashboards…</p>}>
+          <Dashboards fonte={fonteGestao} historico={historicoEquipe} sessao={sessaoFinanceira} master={ehMaster(sessao)}
+            comp={compAtiva} competencias={competencias} hoje={hojeFolha} esperada={esperada} diaria={diaria}
+            leitura={leitura.estado} falha={semSituacao} nomeNivel={d.nomeNivel}
+            abrirFicha={id=>{setMostrarInativos(true);setColabId(id);setAba("custos")}} abrirAba={setAba}
+            escolher={setComp} ocultar={setReuniao} oculto={reuniao}/>
+        </Suspense>
+      ) : aba === "gestao" ? (
         !sessaoFinanceira ? <p role="status">A consulta gerencial exige acesso do RH.</p> :
         !compAtiva || !competencias.length ? <EmptyState title={tituloVazio} description={textoVazio}/> :
         <GestaoCustos verAdicionais={sessao?.perfil==="ADMIN_RH"} key={sessaoFinanceira + ":" + localizacao.key} visaoInicial={visaoInicial} fonte={fonteGestao} comp={compAtiva} competencias={competencias}
