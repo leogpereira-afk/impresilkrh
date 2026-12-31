@@ -355,7 +355,7 @@ export default function Custos() {
   // Importação avulsa de comissões, casando por NOME (caso à parte)
   // Prévia de conciliação da folha (subir a mesma planilha: mexe só no diferente).
   const [folhaPrev, setFolhaPrev] = useState<{
-    selecao?: {texto:string;ano:number;lista:ReturnType<typeof selecionarBaixas>};
+    selecao?: {texto:string;ano:number;porComprovante:boolean;lista:ReturnType<typeof selecionarBaixas>};
     diff: DiffPagamentos;
     naoCasados: NaoCasado[];
     cpfsAprendidos?: { colaboradorId: string; cpf: string }[];
@@ -651,6 +651,8 @@ export default function Custos() {
    * ATUALIZA em vez de criar um segundo lançamento.
    */
   const [selecaoCaixa, setSelecaoCaixa] = useState("");
+  const [porComprovante, setPorComprovante] = useState(false);
+  const [atestouExtrato, setAtestouExtrato] = useState(false);
   const anoCaixa=Number(compAtiva.slice(0,4));
   const consultaCaixa=useCaixaAno(anoCaixa,aba==="sync" && podeGerir(sessao) ? sessaoFinanceira : "");
   const conferirSelecao=async()=>{
@@ -661,7 +663,9 @@ export default function Custos() {
     setErroMubi("");setBuscandoMubi(true);
     try{
       const caixa=caixaDaEmpresa(anoCaixa,hojeFolha,esperada,consultaCaixa.dados,pagamentos);
-      const lista=selecionarBaixas(selecaoCaixa,caixa,d.colaboradores,pagamentos,config.titulosForaRh??[]);
+      if (!podeGerir(obterSessao()) || (porComprovante && (!ehMaster(obterSessao()) || !atestouExtrato)))
+        throw Error("Confira a autorização e os comprovantes antes de revisar.");
+      const lista=selecionarBaixas(selecaoCaixa,caixa,d.colaboradores,pagamentos,config.titulosForaRh??[],porComprovante);
       const comps=[...new Set(lista.filter(x=>!x.antigo).map(x=>x.comp))].sort();
       const novos:Pagamento[]=[];
       if(comps.length){
@@ -669,17 +673,19 @@ export default function Custos() {
         if(r.truncado||r.falhas.length||r.competenciasLidas.length!==comps.length||cancelarVarreduraRef.current)
           throw Error("Consulta incompleta. Tente novamente antes de vincular.");
         const linhas=r.linhas.filter(l=>lista.some(x=>x.id===String(l.idMubi)&&!x.antigo));
-        if(linhas.some(l=>!l.ehColaborador||!lista.some(x=>x.id===String(l.idMubi)&&x.codigo===l.planoContas.split("-")[0].trim())))
+        if(linhas.some(l=>(!porComprovante && !l.ehColaborador)||!lista.some(x=>x.id===String(l.idMubi)&&x.codigo===l.planoContas.split("-")[0].trim())))
           throw Error("A origem ou a conta mudou. Confira a seleção.");
-        const titulos=titulosDaPrevia(lista,linhas,pagamentos,config.vinculosMubiTitulo??{});
+        const titulos=titulosDaPrevia(lista,linhas,pagamentos,config.vinculosMubiTitulo??{},d.colaboradores);
         const entrada=paraRegistrosDoRh(linhas,d.colaboradores,config.vinculosMubi??{},titulos,config.titulosForaRh??[]);
         novos.push(...conciliarDoRh(pagamentos,entrada.registros,new Set(comps),config.titulosForaRh??[]).novos);
       }
       if(contexto!==contextoDoUsuario()||!podeGerir(obterSessao())||obterSessao()?.conferindoAcesso)return;
+      if (porComprovante && !ehMaster(obterSessao())) return;
       const diff=previaVinculos(lista,novos);
       setSalarios([]);setSalariosMarcados(new Set());setConfirmados(new Set());setAusentesMarcados(new Set());
       setFolhaPrev({diff,naoCasados:[],totalLinhas:lista.length,janela:[...new Set(lista.map(x=>x.antigo?.competencia??x.comp))].sort(),
-        selecao:{texto:selecaoCaixa,ano:anoCaixa,lista}});
+        selecao:{texto:selecaoCaixa,ano:anoCaixa,porComprovante,lista}});
+      setAtestouExtrato(false);
       setSelecaoCaixa("");
     }catch(e){setErroMubi(e instanceof Error?e.message:"Confira a seleção.");}
     finally{consultandoRef.current=false;setBuscandoMubi(false);setVarrendo(null);}
@@ -1074,8 +1080,12 @@ export default function Custos() {
       const s=folhaPrev.selecao;
       try{
         if(s.ano!==anoCaixa||consultaCaixa.erro||!consultaCaixa.dados)throw Error();
+        if(s.porComprovante && (!ehMaster(obterSessao()) || s.lista.some(x=>{
+          const ficha=config.vinculosMubiTitulo?.[x.id];
+          return ficha && ficha!==x.ficha;
+        }))) throw Error();
         const atual=caixaDaEmpresa(anoCaixa,hojeFolha,esperada,consultaCaixa.dados,pagamentos);
-        if(JSON.stringify(selecionarBaixas(s.texto,atual,d.colaboradores,pagamentos,config.titulosForaRh??[]))!==JSON.stringify(s.lista))throw Error();
+        if(JSON.stringify(selecionarBaixas(s.texto,atual,d.colaboradores,pagamentos,config.titulosForaRh??[],s.porComprovante))!==JSON.stringify(s.lista))throw Error();
       }catch{toast("A seleção mudou ou está indisponível. Refaça a conferência.","erro");return;}
     }
     const mexeramEmbaixo = mudouSobAPrevia(diff, ausentesMarcados, pagamentos as Pagamento[]);
@@ -1099,6 +1109,7 @@ export default function Custos() {
       await executarEdicaoLocal(() => {
         const sessaoAtual = obterSessao();
         if (!preparandoTransacaoLocal() || contexto !== contextoDoUsuario() || !podeGerir(sessaoAtual)
+          || (folhaPrev.selecao?.porComprovante && !ehMaster(sessaoAtual))
           || sessaoAtual?.conferindoAcesso || JSON.stringify(obter("pagamentos")) !== JSON.stringify(pagamentos)
           || JSON.stringify(obter("colaboradores")) !== JSON.stringify(colaboradoresColecao.items)
           || JSON.stringify(obterConfig()) !== JSON.stringify(config)) {
@@ -2947,9 +2958,25 @@ export default function Custos() {
               {podeGerir(sessao)&&<details className="mt-3 rounded-xl border p-3">
                 <summary className="cursor-pointer font-semibold text-brand">Conferir vínculos por título · {anoCaixa}</summary>
                 <p className="my-2 text-xs">Uma baixa por linha. Informe título, ID da pessoa, valor sem milhar e data de pagamento (AAAA-MM-DD), separados por espaço. Use apenas vínculos já conferidos. O RH verifica o caixa e preserva as fichas existentes.</p>
+                {ehMaster(sessao) && <label className="my-2 flex items-center gap-2 text-sm font-semibold">
+                  <input type="checkbox" checked={porComprovante} disabled={buscandoMubi}
+                    onChange={e=>{setPorComprovante(e.target.checked);setAtestouExtrato(false);}}/>
+                  Conferir por comprovante individual
+                </label>}
+                {ehMaster(sessao) && porComprovante && <p className="my-2 rounded-lg bg-teal-50 p-3 text-xs leading-relaxed text-teal-950">
+                  Para pagamentos sem identificação direta, acrescente o código da conta, uma referência única do extrato e o nome completo da ficha.
+                  Use uma referência sem dados bancários, de 6 a 40 caracteres, iniciada por letra, com letras, números, hífen ou sublinhado.
+                  A referência só é comparada dentro desta lista. O RH não consulta o banco nem guarda a referência.
+                </p>}
                 <textarea className="w-full rounded-lg border p-2 text-sm" aria-label="Lista de títulos conferidos" rows={4}
-                  autoComplete="off" spellCheck={false} value={selecaoCaixa} onChange={e=>setSelecaoCaixa(e.target.value)}/>
-                <button className="btn-outline" type="button" disabled={buscandoMubi||!selecaoCaixa.trim()||!consultaCaixa.dados||consultaCaixa.erro}
+                  autoComplete="off" spellCheck={false} disabled={buscandoMubi} value={selecaoCaixa}
+                  onChange={e=>{setSelecaoCaixa(e.target.value);setAtestouExtrato(false);}}/>
+                {ehMaster(sessao) && porComprovante && <label className="my-3 flex items-start gap-2 text-sm">
+                  <input className="mt-1" type="checkbox" checked={atestouExtrato} disabled={buscandoMubi||!selecaoCaixa.trim()}
+                    onChange={e=>setAtestouExtrato(e.target.checked)}/>
+                  Conferi favorecido, valor e data de cada saída no extrato, sem reutilizar comprovantes.
+                </label>}
+                <button className="btn-outline" type="button" disabled={buscandoMubi||!selecaoCaixa.trim()||!consultaCaixa.dados||consultaCaixa.erro||(porComprovante&&!atestouExtrato)}
                   onClick={()=>void conferirSelecao()}>Revisar somente a lista</button>
                 {consultaCaixa.erro&&<p role="alert">Caixa indisponível. Aguarde a próxima leitura.</p>}
               </details>}

@@ -1,3 +1,4 @@
+import { paraRegistrosDoRh } from "./foraRh";
 import { expect, it } from "vitest";
 import type { Colaborador, Pagamento } from "@/data/types";
 import { caixaDaEmpresa } from "./caixaEmpresa";
@@ -68,4 +69,49 @@ it("recusa guia e exige série coerente para vale sem nome de origem",()=>{
   expect(titulosDaPrevia(vt,[l],[ant,outra],{})).toEqual({"33":"a"});
   const complemento={...l,descricao:l.descricao+" - menos 5 dias — "+l.descricao};
   expect(titulosDaPrevia(vt,[complemento],[ant,outra],{})).toEqual({"33":"a"});
+});
+
+// Dados fictícios. O comprovante é conferido fora do aplicativo.
+const verificada = { ...pessoa, empresa: "Impresilk", dataAdmissao: "2025-01-03" };
+const extrato = texto+" 2.1.4 ref-ficticia Pessoa Teste";
+const especial = (s=extrato, ps:Pagamento[]=[], c=verificada) =>
+  selecionarBaixas(s,ler(ps),[c],ps,[],true);
+const generica = {idMubi:"33",nome:"Colaboradores",ehColaborador:false,cpfCnpj:null,
+  planoContas:"2.1.4-Salários da equipe",tipo:"Salário",descricao:"Pagamento",valor:123.45,
+  dataVencimento:vencimento,dataPagamento:dia,status:"Pago",formaPagamento:"Pix",centroCusto:""};
+
+it("só abre a via por comprovante com atestado, conta, nome e ficha corretos", () => {
+  expect(()=>selecionarBaixas(extrato,ler(),[verificada],[],[])).toThrow();
+  for(const s of [texto,extrato.replace("2.1.4","2.1.9"),extrato.replace("Teste","Outra"),extrato.replace("ref-ficticia","")])
+    expect(()=>especial(s)).toThrow();
+  for(const c of [{empresa:"Outra"},{dataAdmissao:dia},{dataDesligamento:"2025-12-01"}])
+    expect(()=>especial(extrato,[],{...verificada,...c})).toThrow();
+  for(const x of [p,pago,{...p,id:"antigo",idMubi:"",valor:123.15}])
+    expect(()=>especial(extrato,[x])).toThrow();
+  expect(especial()).toHaveLength(1);
+});
+
+it("aceita só um título pago por comprovante e não memoriza a origem genérica",()=>{
+  const l=especial(), guardados={outro:"b"};
+  const titulos=titulosDaPrevia(l,[generica],[],guardados,[verificada]);
+  expect(titulos).toEqual({...guardados,"33":"a"});
+  expect(guardados).toEqual({outro:"b"});
+  const entrada=paraRegistrosDoRh([generica],[verificada],{},titulos);
+  expect(entrada.registros[0].casadoPor).toBe("titulo");
+  expect(previaVinculos(l,entrada.registros).novos).toHaveLength(1);
+  expect(()=>titulosDaPrevia(l,[generica],[],{"33":"b"},[verificada])).toThrow();
+  for(const x of [{status:"Aberto"},{valor:1},{dataPagamento:vencimento},{nome:"Outra Empresa"},
+     {descricao:"guia FGTS"},{tipo:"Diária"},{cpfCnpj:"documento"},{planoContas:"2.1.8-Vale-transporte"}])
+    expect(()=>titulosDaPrevia(l,[{...generica,...x}],[],{},[verificada])).toThrow();
+  expect(()=>titulosDaPrevia(l,[generica,generica],[],{},[verificada])).toThrow();
+  expect(()=>previaVinculos(l,[{...pago,casadoPor:"descricao"}])).toThrow();
+});
+
+it("barra o reaproveitamento da mesma referência em duas fichas",()=>{
+  const outro={...verificada,id:"b",idPessoa:String(2).padStart(6,"0"),nome:"Outra Ficha"};
+  const ano=caixaDaEmpresa(2026,rodada,rodada,[{mes:"2026-02",rodada,estado:"concluida",caixa:false,
+    dados:{...dados,outras:[linha,{...linha,id:"34"}]}}],[]);
+  const ambas=extrato+"\n34 "+outro.idPessoa+" 123,45 "+dia+" 2.1.4 REF-FICTICIA Outra Ficha";
+  expect(()=>selecionarBaixas(ambas,ano,[verificada,outro],[],[],true)).toThrow(/comprovante/i);
+  expect(selecionarBaixas(ambas.replace("REF-FICTICIA","outra-ref"),ano,[verificada,outro],[],[],true)).toHaveLength(2);
 });
