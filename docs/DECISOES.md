@@ -167,3 +167,9 @@ Registro por Codex em [Controles financeiros](2026-12-31-controles-financeiros.m
 No Financeiro do RH, a direção autorizou “incluir o botão de custo recorrente no dashboard individual de cada funcionário testar tudo e subir sem perder nenhum dado”. Em seguida pediu “olhar no ano inteiro” e retirar o cartão genérico de adicionais em Todas as contas. A lista da equipe permanece disponível. A visão individual permite consultar períodos, comparar e abrir o cálculo. A visão executiva apresenta as verbas, valores a conferir e diferenças do plano, preservando a conta de origem para a conciliação.
 
 Registro por Codex em [Painel individual e verbas do ano](2026-12-31-individual.md). Aplicação no Financeiro do RH, versão v47. A publicação desta interface mantém as regras de acesso e as decisões sobre gravações. Eventuais ajustes na contabilidade dependem de identificação e confirmação específicas.
+
+## D-039 · 31/12/2026 · Abertura da conta de adicionais no caixa
+
+A direção pediu para manter o valor da conta 2.1.14 em revisão, mostrar as sete categorias separadas e atualizar as referências do Mubi. A composição vem do plano financeiro por pagamento da D-031. As categorias detalham a conta e ficam fora da soma das contas principais. A mudança preserva os títulos, os pagamentos e as fichas.
+
+Registro por Codex em [Categorias de adicionais no caixa](2026-12-31-categorias-caixa.md). Versão v48 do RH.

@@ -10,12 +10,13 @@ const brl = (n: number) => formatBRL(n / 100);
 export function VerbasDoAno({ meses, ano }: { meses: MesCaixa[]; ano: string }) {
   const [erro, avisar] = useState(false);
   const [selecao, escolher] = useState("");
-  const { lidos, linhas, grupos, total, pendente, diferenca } = useMemo(() => abrirAno(meses), [meses]);
+  const { lidos, linhas, grupos, total, pendente, diferenca, comPlano } = useMemo(() => abrirAno(meses), [meses]);
   const atual = grupos.find((g) => g.chave === selecao);
   if (!grupos.length) return null;
   const recorte = linhas.filter((l) => !atual || l.chave === atual.chave);
-  const nota =
-    "O ano reúne as baixas da conta 2.1.14 e separa a diferença para o plano. Os valores já fazem parte do caixa.";
+  const nota = comPlano
+    ? "As categorias do plano por pagamento já compõem o total. Os títulos servem para conferência. Meses sem a abertura do plano usam as verbas disponíveis."
+    : "O ano reúne as baixas da conta 2.1.14 e separa a diferença para o plano. Os valores já fazem parte do caixa.";
   const baixar = async (formato: "pdf" | "xlsx") => {
     avisar(false);
     try {
@@ -49,7 +50,7 @@ export function VerbasDoAno({ meses, ano }: { meses: MesCaixa[]; ano: string }) 
   return (
     <details className="gc-ano-verbas">
       <summary>
-        Adicionais de {ano} por verba · {brl(total)} · {lidos} de 12 meses com composição
+        Adicionais de {ano} por verba · 2.1.14 em revisão · {brl(total)} · {lidos} de 12 meses com composição
       </summary>
       <p>
         {nota} A ficha só detalha uma baixa com título único, datas e valor coincidentes. O número da subconta
@@ -58,8 +59,8 @@ export function VerbasDoAno({ meses, ano }: { meses: MesCaixa[]; ano: string }) 
       </p>
       <div className="gc-row gc-between">
         <strong>
-          {brl(total - pendente - diferenca)} identificados · {brl(pendente)} a conferir · {brl(diferenca)} de
-          diferença líquida
+          {comPlano ? "Total do ano · " + brl(total) + " · Em revisão" : <>{brl(total - pendente - diferenca)} identificados · {brl(pendente)} a conferir · {brl(diferenca)} de
+          diferença líquida</>}
         </strong>
         <div className="gc-row">
           <button className="gc-link" type="button" onClick={() => void baixar("pdf")}>
@@ -83,7 +84,7 @@ export function VerbasDoAno({ meses, ano }: { meses: MesCaixa[]; ano: string }) 
             <span>{g.nome}</span>
             <b>{brl(g.centavos)}</b>
             <small>
-              {g.chave === "saldo"
+              {g.chave.startsWith("2.1.14.") ? g.chave + " · " + situacao(g) : g.chave === "saldo"
                 ? "Sem baixa atribuída"
                 : g.baixas.length === 1
                   ? "1 baixa"
@@ -131,7 +132,7 @@ export function VerbasDoAno({ meses, ano }: { meses: MesCaixa[]; ano: string }) 
                       ))}
                     </details>
                   ) : (
-                    "Plano menos baixas"
+                    g.nome + " · " + situacao(g)
                   )}
                 </td>
                 <td>{formatDate(g.ate)}</td>
@@ -147,6 +148,10 @@ export function VerbasDoAno({ meses, ano }: { meses: MesCaixa[]; ano: string }) 
 }
 function situacao(g: ParcelaCaixa) {
   if (g.chave === "saldo") return "Diferença";
+  if (g.diferenca === null) return "Sem leitura no corte";
+  if (g.diferenca) return "Plano menos baixas " + brl(g.diferenca);
+  if (g.chave === "posterior") return "Após o corte";
+  if (g.chave.startsWith("2.1.14.")) return g.revisar ? "Revisar vínculo ou verba" : "Plano do Mubi";
   if (g.revisar) return "A conferir";
   const n = g.baixas.filter((l) => l.tipoFicha).length;
   return n === 0 ? "Mubi" : n === g.baixas.length ? "Ficha do RH" : "Mubi e RH";

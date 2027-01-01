@@ -334,10 +334,10 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     await migration("20261226131500_rh_relatorio_caixa");
     expect(await um("select has_function_privilege('anon','public.rh_confirmar_relatorio_caixa(date,jsonb,bigint)','EXECUTE') x")).toBe(false);
     expect(await um("select has_table_privilege('authenticated','rh_folha.historico_controle','SELECT') x")).toBe(false);
-    const lerControle=()=>um("select rh_adicionais_ano(2026)->0->'controle' x");
+    const lerControle=()=>um<Record<string, unknown>>("select rh_adicionais_ano(2026)->0->'controle' x");
     const contas={"2.1.4":4100,"2.1.5":1500,"2.1.14":3400,"2.1.2":100};
     const ref={mes:"2026-01",ate:"2026-01-31",pessoal:9100,contas,anterior:await lerControle()};
-    const confirmar=(linha:typeof ref,total=9100)=>um("select rh_confirmar_relatorio_caixa($1::date,$2::jsonb,$3::bigint) x",
+    const confirmar=(linha:typeof ref & { categorias?: unknown },total=9100)=>um("select rh_confirmar_relatorio_caixa($1::date,$2::jsonb,$3::bigint) x",
       [linha.ate,JSON.stringify([linha]),total]);
     await expect(confirmar(ref,9101)).rejects.toThrow(/acumulado/);
     expect(await lerControle()).toEqual(ref.anterior);
@@ -356,6 +356,90 @@ it("processa uma página por autorização, fecha o mês inteiro e protege a rev
     await db.exec("reset role");
     expect(await um("select count(*)::int x from rh_folha.historico_controle")).toBe(1);
     expect(await contar("pagamentos")).toBe(quantidade);
+
+    // A migração não altera nem recria o histórico anterior. Todos os valores são fictícios.
+    const historico = () => um<number>("select count(*)::int x from rh_folha.historico_controle");
+    const migrarCategorias = () => migration("20261231230000_rh_categorias_caixa");
+    const previaLegada = { ...ref, anterior: atual };
+    await migrarCategorias();
+    expect(await lerControle()).toEqual({ ...atual, categorias: null });
+    expect(await um("select novo x from rh_folha.historico_controle")).toEqual(atual);
+    expect(await um("select has_function_privilege('anon','public.rh_confirmar_relatorio_caixa(date,jsonb,bigint)','EXECUTE') x")).toBe(false);
+    expect(await um("select has_function_privilege('service_role','public.rh_confirmar_relatorio_caixa(date,jsonb,bigint)','EXECUTE') x")).toBe(false);
+    expect(await um("select has_column_privilege('authenticated','rh_folha.controle_caixa','categorias','UPDATE') x")).toBe(false);
+    const categorias = { "2.1.14.1": 100, "2.1.14.2": 200, "2.1.14.3": 0, "2.1.14.4": 1100,
+      "2.1.14.5": 300, "2.1.14.6": 1500, "2.1.14.7": 200 };
+    const completa = { ...previaLegada, categorias };
+    await db.exec("update perfis set ativo=false");
+    await expect(confirmar(completa)).rejects.toMatchObject({ code: "42501" });
+    await db.exec("update perfis set ativo=true; set role authenticated");
+    expect(await confirmar(previaLegada)).toBe(0);
+    expect(await confirmar({ ...ref, anterior: await lerControle() })).toBe(0);
+
+    // Mesmo com soma idêntica, uma chave fora das sete ou um tipo incorreto invalida o mês.
+    const parcial = { ...categorias, "2.1.14.3": undefined };
+    for (const invalida of [null, [], {}, parcial, { ...parcial, "2.1.14.03": 0 }, { ...categorias, "2.1.14.8": 0 },
+      { ...categorias, "2.1.14.2": -1, "2.1.14.1": 301 }, { ...categorias, "2.1.14.3": 0.5, "2.1.14.1": 99.5 },
+      ...["0", false, null, {}, [], 1e13].map(v => ({ ...categorias, "2.1.14.3": v }))]) {
+      await expect(confirmar({ ...completa, categorias: invalida })).rejects.toThrow(/Categorias de adicionais inválidas/);
+    }
+    await expect(confirmar({ ...completa, categorias: { ...categorias, "2.1.14.3": 1 } })).rejects.toThrow(/soma das categorias/);
+    await expect(confirmar(completa, 9101)).rejects.toThrow(/acumulado/);
+    expect(await lerControle()).toEqual({ ...atual, categorias: null });
+    await db.exec("reset role");
+    expect(await historico()).toBe(1);
+
+    // Duas prévias abertas sobre a mesma referência. O PGlite serializa as chamadas.
+    const concorrente = { ...categorias, "2.1.14.1": 99, "2.1.14.2": 201 };
+    await db.exec("set role authenticated");
+    const resultados = await Promise.allSettled([
+      confirmar(completa), confirmar({ ...completa, categorias: concorrente }),
+    ]);
+    expect(resultados).toEqual(expect.arrayContaining([
+      { status: "fulfilled", value: 1 },
+      { status: "rejected", reason: expect.objectContaining({ code: "40001" }) },
+    ]));
+    const salvo = await lerControle();
+    expect([categorias, concorrente]).toContainEqual(salvo.categorias);
+    expect(salvo).toMatchObject({ ...atual, adicionais: 3400, pessoal: 9100 });
+    expect(await confirmar({ ...ref, anterior: salvo, categorias: salvo.categorias })).toBe(0);
+    await expect(confirmar(previaLegada)).rejects.toMatchObject({ code: "40001" });
+    await expect(confirmar({ ...ref, anterior: salvo })).rejects.toThrow(/sete categorias/);
+    await expect(confirmar({ ...ref, anterior: salvo, categorias: null })).rejects.toThrow(/inválidas/);
+    expect(await lerControle()).toEqual(salvo);
+    await db.exec("reset role");
+    await migrarCategorias();
+    expect(await lerControle()).toEqual(salvo);
+    expect(await historico()).toBe(2);
+    expect(await um("select jsonb_build_object('antes',anterior,'depois',novo) x from rh_folha.historico_controle where novo->'categorias' is not null"))
+      .toEqual({ antes: { ...atual, categorias: null }, depois: salvo });
+
+    // Segunda competência sem registro prévio. Zero confirmado é diferente de ausência.
+    await db.exec(`update rh_folha.fila set adicionais=jsonb_build_object('sigilo',rh_folha.marca_empresa(),
+      'empresas','{}'::jsonb,'linhas','[]'::jsonb,'outras','[]'::jsonb) where competencia='2026-02'`);
+    const zeros = Object.fromEntries(Object.keys(categorias).map(c => [c, 0]));
+    const fevereiro = { mes: "2026-02", ate: "2026-02-28", pessoal: 5700, anterior: null,
+      contas: { ...contas, "2.1.14": 0 }, categorias: zeros };
+    const lerFevereiro = () => um<Record<string, unknown>>("select rh_adicionais_ano(2026)->1->'controle' x");
+    const doisMeses = (primeira: object, segunda: object) => um<number>(
+      "select rh_confirmar_relatorio_caixa('2026-02-28',$1::jsonb,14800) x",
+      [JSON.stringify([primeira, segunda])]);
+    const mantida = { ...ref, anterior: salvo, categorias: salvo.categorias };
+    expect(await doisMeses(mantida, fevereiro)).toBe(1);
+    const segundoMes = await lerFevereiro();
+    expect(segundoMes).toMatchObject({ adicionais: 0, categorias: zeros });
+    expect(await doisMeses(mantida, { ...fevereiro, anterior: segundoMes })).toBe(0);
+    const revisada = { ...mantida, categorias: { ...categorias, "2.1.14.1": 80, "2.1.14.2": 220 } };
+    await expect(doisMeses(revisada, { ...fevereiro, anterior: segundoMes, categorias: undefined })).rejects.toThrow(/sete categorias/);
+    expect(await lerControle()).toEqual(salvo);
+    expect(await historico()).toBe(3);
+    expect(await confirmar(revisada)).toBe(1);
+    await expect(confirmar(mantida)).rejects.toMatchObject({ code: "40001" });
+    expect(await um("select anterior x from rh_folha.historico_controle where novo->'categorias'=$1::jsonb",
+      [JSON.stringify(revisada.categorias)])).toEqual(salvo);
+    expect(await historico()).toBe(4);
+    expect(await contar("pagamentos")).toBe(quantidade);
+
     await db.exec("update perfis set perfil='GESTOR'");
     expect(await lista()).toEqual([]);
     await db.exec("update perfis set perfil='ADMIN_RH'; update config_global set config='{}'");

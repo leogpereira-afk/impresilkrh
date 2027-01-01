@@ -7,7 +7,7 @@ import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { adicionais } from "@/lib/adicionaisAno";
-import { baixasDaConta, comVerbasDasFichas, detalhesAdicionais, nomeBaixa } from "./adicionaisCaixa";
+import { categoriasDoPlano, baixasDaConta, comVerbasDasFichas, detalhesAdicionais, nomeBaixa } from "./adicionaisCaixa";
 
 const reais = (n: number | null) => n === null ? "—" : formatBRL(n / 100);
 const nomeMes = (mes: string) => MESES_PT[Number(mes.slice(-2)) - 1];
@@ -59,7 +59,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   const cartoes = [
     { id: "mes", titulo: "Total pago no mês", valor: base?.pessoal, legenda: "Grupo 2.1 do Mubi" },
     { id: "salarios", titulo: "Salários e adiantamentos", valor: salAd, legenda: "Incluídos no total do mês" },
-    { id: "adicionais", titulo: "Adicionais", valor: base?.adicionais, legenda: "Incluídos no total do mês" },
+    { id: "adicionais", titulo: "Adicionais", valor: base?.adicionais, legenda: "2.1.14 · Em revisão · Incluídos no total" },
     { id: "acumulado", titulo: "Acumulado até " + nomeMes(atual.mes), valor: acumulado,
       legenda: lidos.length + " de " + recorte.length + " meses com dados" + (recorte.some(m=>m.anterior||m.divergente||!m.base) ? " · com ressalvas" : "") },
   ] as const;
@@ -70,7 +70,9 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
   if (base && detalhe === "salarios") composicao = salarios;
   const baixasAdicionais = atual.oficial ? baixasDaConta(atual, "2.1.14") :
     atual.baixas.filter(l => base && l.dia <= base.ate && Object.prototype.hasOwnProperty.call(adicionais, l.verba));
-  const abertura = base ? detalhesAdicionais(baixasAdicionais, base.adicionais) : null;
+  const categorias = base ? categoriasDoPlano(atual, base.adicionais, base.ate) : null;
+  const porBaixa = base ? detalhesAdicionais(baixasAdicionais, base.adicionais) : null;
+  const abertura = categorias && porBaixa ? {...porBaixa, verbas: categorias} : porBaixa;
   if (base && detalhe === "adicionais" && abertura) {
     composicao = abertura.verbas.map(g => [g.nome + " · " + g.baixas.length + (g.baixas.length === 1 ? " baixa" : " baixas"), g.centavos]);
     if (!composicao.length) composicao = [["Conta 2.1.14 · Sem detalhamento no corte", base.adicionais]];
@@ -117,7 +119,33 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
           </button>)}
         </div>
         <p className="text-xs leading-5 text-slate-600">O caixa inclui despesas coletivas e segue a data do pagamento. A folha usa vencimentos do dia 16 ao dia 15. Não some as duas visões.</p>
-        {!!abertura?.verbas.length && <details className="rounded-xl border border-slate-200 p-3 text-xs">
+        {categorias && base && <section aria-label="Categorias de adicionais" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-brand">2.1.14 · Adicionais e serviços da equipe</h3>
+            <div className="flex flex-wrap items-center gap-2 text-sm"><strong>{reais(base.adicionais)}</strong>
+              <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Em revisão</span>
+            </div>
+          </div>
+          <p className="mb-3 mt-1 text-xs text-slate-600">Valores incluídos no caixa de {nomeMes(atual.mes)}. Abra uma categoria para conferir as baixas.</p>
+          <div className="grid grid-cols-1 gap-2 min-[390px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {categorias.map(g=><details key={g.chave} className="group min-w-0 self-start rounded-lg border border-slate-200 bg-white open:col-span-full">
+              <summary className="cursor-pointer break-words p-3 text-xs font-medium text-slate-700 hover:text-brand">
+                {g.nome}
+                <strong className="mt-1 block text-base tabular-nums text-brand-ink">{reais(g.centavos)}</strong>
+                <span className="mt-1 block text-slate-500">{g.chave.startsWith("2.1.14.")?g.chave+" · ":""}{g.baixas.length} {g.baixas.length===1?"baixa":"baixas"}</span>
+                {g.diferenca===null?<span className="text-amber-900">Leitura incompleta</span>:g.diferenca?<span className="text-amber-900">Plano menos baixas · {reais(g.diferenca)}</span>:null}
+              </summary>
+              <div className="max-h-72 space-y-1 overflow-auto border-t p-3 text-xs text-slate-700">
+                {!g.baixas.length&&<p>Sem baixa individual disponível.</p>}
+                {g.baixas.map(b=><p className="flex flex-wrap justify-between gap-1 border-b py-1.5" key={b.id+":"+b.dia}>
+                  <span>Título {b.id} · {formatDate(b.dia)} · {b.situacao}{b.tipoFicha?" · RH · "+b.tipoFicha:""}</span>
+                  <strong>{reais(b.centavos)}</strong></p>)}
+                <p className="pt-2 text-slate-600">A categoria segue o plano do Mubi. Faturas e reclassificações podem gerar diferenças entre o plano e as baixas.</p>
+              </div>
+            </details>)}
+          </div>
+        </section>}
+        {!categorias && !!abertura?.verbas.length && <details className="rounded-xl border border-slate-200 p-3 text-xs">
           <summary className="cursor-pointer font-semibold text-brand">Adicionais por verba · {baixasAdicionais.length} {baixasAdicionais.length === 1 ? "baixa" : "baixas"}</summary>
           <p className="my-2 text-slate-600">Pagamentos até {formatDate(base?.ate)}. (RH) identifica a verba na ficha confirmada.</p>
           <dl>{abertura.verbas.map(g => <div key={g.nome} className="flex flex-wrap justify-between gap-2 border-t py-2">
@@ -238,7 +266,7 @@ export function CaixaEmpresa({ sessao, hoje, esperada, mes, pagamentos, compacto
           Plano até {formatDate(controle.ate)} ({reais(controle.pessoal)}) + baixas posteriores ({reais(atual.posterior.pessoal)}).
         </p>}
         {detalhe === "adicionais" && abertura && <p className="mb-3 text-xs text-slate-600">
-          As baixas abaixo detalham os adicionais. A indicação (RH) mostra o tipo registrado na ficha confirmada.
+          {categorias?"2.1.14 · Em revisão. As categorias já estão no total. Os títulos explicam os pagamentos.":"As baixas abaixo detalham os adicionais. A indicação (RH) mostra o tipo registrado na ficha confirmada."}
           {abertura.diferenca != null && abertura.diferenca !== 0 &&
             <strong className="block text-amber-900">Conta menos baixas no corte · {reais(abertura.diferenca)}. Diferença sem atribuição.</strong>}
         </p>}

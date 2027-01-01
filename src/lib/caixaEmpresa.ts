@@ -6,6 +6,7 @@ import { pagoNaFolha } from "./folhaDiariaCobertura";
 import { semCopiasDeBaixas } from "./painelIndividual";
 
 export type ControleCaixa = {
+  categorias?: Record<string, number> | null;
   contas?: Record<string, number> | null;
   ate: string; pessoal: number; salario: number; adiantamento: number; adicionais: number;
 };

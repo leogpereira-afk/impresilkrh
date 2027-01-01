@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { baixasDaConta, detalhesAdicionais, nomeBaixa } from "../adicionaisCaixa";
+import { categoriasDoPlano, baixasDaConta, detalhesAdicionais, nomeBaixa } from "../adicionaisCaixa";
 import { cent, brlCent, decompor, somar, type CaixaBI } from "@/lib/analisesSilk";
 import { competenciaLabel } from "@/lib/folha";
 import { formatDate } from "@/lib/format";
@@ -23,11 +23,20 @@ export function contasCaixa(meses: CaixaBI[], categoria = "", abrir?: (t: Tabela
     const corte = formatDate(m.base?.ate);
     const baixas = codigo === "2.1.14" ? baixasDaConta(m, codigo) : m.baixas;
     const detalhes = codigo === "2.1.14" ? detalhesAdicionais(baixas, cent(valor)) : null;
+    const categorias = detalhes && m.base ? categoriasDoPlano(m, cent(valor), m.base.ate) : null;
     const saldo = detalhes?.diferenca;
     const aviso = !detalhes ? "" : saldo == null ? " · Sem baixas no corte"
       : saldo !== 0 ? " · Conta menos baixas " + moeda(saldo / 100) : " · " + baixas.length + (baixas.length === 1 ? " baixa" : " baixas");
-    linhas.push([m.mes, contaNome(codigo), cat + aviso, corte, valor, ...(detalhar ? [null] : [])]);
+    linhas.push([m.mes, contaNome(codigo), cat + (detalhes ? " · Em revisão" : "") + aviso, corte, valor, ...(detalhar ? [null] : [])]);
     destinos.push(() => verBaixas([{ ...m, baixas }], codigo));
+    if (categorias) {
+      for (const g of categorias) {
+        const nome = g.chave.startsWith("2.1.14.") ? g.chave + " · " + g.nome : g.nome;
+        linhas.push([m.mes, nome, g.revisar ? "Em revisão" : "Plano do Mubi", corte, null, g.centavos / 100]);
+        destinos.push(() => ({ ...verBaixas([{ ...m, baixas: g.baixas }]), titulo: "Baixas · " + nome }));
+      }
+      continue;
+    }
     for (const grupo of detalhes?.verbas ?? []) {
       const n = grupo.baixas.length;
       linhas.push([m.mes, grupo.nome, "Adicionais · " + n + (n === 1 ? " baixa" : " baixas"), corte, null, grupo.centavos / 100]);
@@ -44,7 +53,7 @@ export function contasCaixa(meses: CaixaBI[], categoria = "", abrir?: (t: Tabela
     selecionar: abrir ? (i) => abrir(destinos[i]()) : undefined,
     nota: "Total das contas " + moeda(somar(contas.map((l) => l.valor))) +
       ". O plano pode incluir itens agrupados sem título individual." +
-      (detalhar ? " Some apenas a coluna Valor. Detalhe mostra as baixas da conta 2.1.14. (RH) indica a verba na ficha confirmada." : ""),
+      (detalhar ? " Some apenas a coluna Valor. Detalhe abre a conta 2.1.14 por categoria do plano ou pelas baixas disponíveis. (RH) indica a verba na ficha confirmada." : ""),
   };
 }
 export function verBaixas(meses: CaixaBI[], conta = "", situacao = ""): Tabela {

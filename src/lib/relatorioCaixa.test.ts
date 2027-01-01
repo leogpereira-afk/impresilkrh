@@ -46,3 +46,33 @@ describe("Comparativo anual da empresa",()=>{
       .toEqual({codigo:"2.1.15",plano:100,titulos:0});
   });
 });
+
+describe("Abertura dos adicionais por pagamento, dados fictícios",()=>{
+ const filhos = ["Diárias de trabalho","Empreitas da equipe interna","Limpeza pela equipe",
+  "Horas extras","Comissão interna","Bônus","Incentivo por viagem a serviço"];
+ const comSete = texto.replace(linha("2.1.14.1 - Diárias",4),"")+
+   filhos.map((nome,i)=>linha("2.1.14."+(i+1)+" - "+nome, i<4?1:0)).join("");
+ it("guarda as sete categorias inclusive zeros sem duplicar o grupo 2.1",()=>{
+   const r=ler(comSete);
+   expect(r.total).toBe(ler(texto).total);
+   for(const m of r.linhas) {
+     expect(Object.keys(m.categorias!)).toHaveLength(7);
+     expect(m.categorias?.["2.1.14.7"]).toBe(0);
+     expect(m.contas["2.1.14.1"]).toBeUndefined();
+     expect(Object.values(m.categorias!).reduce((s,n)=>s+n,0)).toBe(m.contas["2.1.14"]);
+   }
+ });
+ it("impede duplicidade, mudança de significado e discrepância entre pai e filhas",()=>{
+   for(const s of [comSete+linha("2.1.14.3 - Limpeza pela equipe",0),
+     comSete.replace("Horas extras","Rescisões"),comSete.replace("2.1.14.2","2.1.14.9"),
+     comSete.replace(linha("2.1.14.6 - Bônus",0),linha("2.1.14.6 - Bônus",1))])
+     expect(()=>ler(s)).toThrow();
+ });
+ it("preserva meses antigos sem categorias e impede o apagamento em nova leitura",()=>{
+   expect(ler(texto).linhas[0].categorias).toBeUndefined();
+   const controle={...ler(comSete).linhas[0],salario:1100,adiantamento:300,adicionais:400};
+   const jaGravado=[{...atuais[0],controle},...atuais.slice(1)];
+   expect(()=>prepararRelatorio(texto,hoje,hoje,2026,jaGravado)).toThrow(/preservar/);
+   expect(prepararRelatorio(comSete,hoje,hoje,2026,jaGravado).linhas[0].anterior).toEqual(controle);
+ });
+});

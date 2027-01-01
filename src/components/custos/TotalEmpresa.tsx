@@ -50,7 +50,7 @@ export function TotalEmpresa({ano,mes:m,ocultar,erro,lendo,abrir,escolher,dispon
   const cards=[
     {nome:"Total pago no mês", valor:total.pessoal, nota:"Grupo 2.1 · Impresilk", grupo:-1},
     {nome:"Salários e adiantamentos", valor:total.salario+total.adiantamento, nota:"Incluídos no total", grupo:0},
-    {nome:"Adicionais", valor:total.adicionais, nota:"Incluídos no total", grupo:1},
+    {nome:"Adicionais", valor:total.adicionais, nota:"2.1.14 · Em revisão · Já incluído no total", grupo:1},
     {nome:"Acumulado até "+nomeMes, valor:acumulado.soma, nota:acumulado.lidos+" de "+ateMes.length+" meses com dados", grupo:-2}
   ];
   const tabela=(rows:ParcelaCaixa["baixas"])=><div className="gc-over gc-titulos"><table className="gc-table">
@@ -96,13 +96,16 @@ export function TotalEmpresa({ano,mes:m,ocultar,erro,lendo,abrir,escolher,dispon
         <div className="gc-row gc-between"><h3>{grupo===-1?"Todas as contas":tiposGasto[grupo].nome}</h3>
           <button type="button" className="gc-link" onClick={()=>mostrarGrupo()}>Fechar detalhe</button></div>
         {!itens.length&&<p>{tipos.length?"Sem movimento nessa categoria.":"Composição por conta indisponível."}</p>}
+        {itens.some(i=>i.chave.startsWith("2.1.14."))&&<p className="gc-info">2.1.14 · Em revisão · {dinheiro(total.adicionais)} já incluídos no caixa. Selecione uma categoria para conferir os títulos.</p>}
         <div className="gc-linhas-caixa">{itens.map(i=>
           <button type="button" key={i.chave} data-revisao={i.revisar} aria-pressed={alvo===i} onClick={()=>selecionarConta(i.chave)}>
             <span>{i.nome}</span><b>{dinheiro(i.centavos)}</b>
+            {i.chave.startsWith("2.1.14.")&&<small>{i.chave} · {i.baixas.length} baixas</small>}
             {i.revisar&&<small>{i.chave==="saldo"?"Plano menos baixas":"A conferir"}</small>}</button>)}</div>
         {alvo&&<>
           <p className="gc-info">{alvo.nome}{alvo.chave.startsWith("verba:")?" · Origem 2.1.14":""} · {lancamentos.length===1?"1 baixa disponível":lancamentos.length+" baixas disponíveis"} até {formatDate(total.ate)}.
             {lancamentos.some(l=>l.pista)?"O nome vem do plano de vencimentos do mês. Nenhum vínculo com a ficha foi atribuído.":alvo.chave==="saldo"?"A diferença preserva o total do plano. Não representa um novo pagamento.":"Os títulos podem diferir do plano por faturas, juros ou notas com várias contas."}</p>
+          {alvo.diferenca!==undefined&&alvo.diferenca!==0&&<p className="gc-info">{alvo.diferenca===null?"Leitura de títulos indisponível para este corte.":"Plano menos baixas · "+dinheiro(alvo.diferenca)+". A diferença já está considerada no total."}</p>}
           {lancamentos.length>0&&tabela(lancamentos)}
         </>}
       </div>}

@@ -120,3 +120,28 @@ it("mostra a pista do plano de vencimentos sem dar baixa nem converter em verba 
  }
  expect(abrirAno(comVerbasDasFichas([origem],[],[plano])).grupos.map(g=>g.nome)).toContain("Sem ficha do RH");
 });
+
+const sete = {"2.1.14.1":501,"2.1.14.2":0,"2.1.14.3":0,"2.1.14.4":1055,"2.1.14.5":0,"2.1.14.6":0,"2.1.14.7":0};
+it("preserva sete rubricas oficiais, o vínculo em revisão e as baixas após o corte uma única vez",()=>{
+  const [m]=leitura(1556,true,[]);
+  const ref={...m, controle:{...m.controle!,categorias:sete}};
+  const ano=abrirAno([ref]);
+  expect(ano.total).toBe(1756);
+  expect(ano.grupos.filter(g=>g.chave.startsWith("2.1.14."))).toHaveLength(7);
+  expect(ano.grupos.find(g=>g.chave==="2.1.14.1")).toMatchObject({centavos:501,revisar:true});
+  expect(ano.grupos.find(g=>g.chave==="posterior")?.centavos).toBe(200);
+  expect(ano.grupos.flatMap(g=>g.baixas)).toHaveLength(3);
+  const t=contasCaixa([ref],"Adicionais");
+  expect(t.linhas[0][2]).toContain("Em revisão");
+  expect(t.linhas.map(l=>l[4]).filter(n=>n!==null)).toEqual([17.56]);
+  expect(t.linhas.slice(1).reduce((s,l)=>s+Math.round(Number(l[5])*100),0)).toBe(1756);
+});
+it("inclui itens agrupados no plano sem inventar baixa e isola diferenças de sinais opostos",()=>{
+ const [m]=leitura(1556,false);
+ const c={...m,controle:{...m.controle!,categorias:{...sete,"2.1.14.2":14,"2.1.14.4":1041}}};
+ const ano=abrirAno([c]);
+ expect(ano.total).toBe(1556);
+ expect(ano.grupos.find(g=>g.chave==="2.1.14.2")).toMatchObject({centavos:14,baixas:[],diferenca:14});
+ expect(ano.grupos.find(g=>g.chave==="2.1.14.4")?.diferenca).toBe(-14);
+ expect(abrirAno([{...c,controle:{...c.controle,categorias:{...sete,"2.1.14.4":1}}}]).comPlano).toBe(false);
+});

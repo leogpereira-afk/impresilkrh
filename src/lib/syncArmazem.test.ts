@@ -5,13 +5,16 @@ import { webcrypto } from 'node:crypto';
 vi.mock('./auth', () => ({ MODO_JWT: true, tokenAtual: () => 'ficticio' }));
 vi.mock('./supabase', () => ({ FN_SYNC: 'http://teste.local/sync' }));
 beforeEach(() => {
-  vi.resetModules(); localStorage.clear();
+  vi.resetModules(); localStorage.clear(); sessionStorage.clear();
+  // Cada importação instala um ciclo de 20 s. Isole só o intervalo para não
+  // interromper as transações assíncronas do IndexedDB de teste.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('BroadcastChannel', undefined); vi.stubGlobal('crypto', webcrypto);
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   vi.spyOn(window, 'addEventListener').mockImplementation(() => {});
   vi.spyOn(document, 'addEventListener').mockImplementation(() => {});
 });
-afterEach(() => { vi.clearAllTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it.each([130_000, 40_000])('recebe e confirma coleções mesmo com apenas %i caracteres livres no diário', async (limite) => {
   const armazem = await import('./armazemLocal'); await armazem.prontoArmazem();
   (await import('./session')).entrar('ADMIN_RH', 'ficticio');
@@ -124,6 +127,7 @@ it('retira ficha por sinal mesmo durante leitura longa e não ressuscita com a r
   let liberar!: () => void; let iniciou!: () => void; let primeira = true;
   const leituraIniciada = new Promise<void>(r => { iniciou = r; });
   const espera = new Promise<void>(r => { liberar = r; });
+  const consultasRestritas: string[][] = [];
   const pedidos: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
     const p = JSON.parse(String(options?.body)); pedidos.push(p.action);
@@ -131,7 +135,7 @@ it('retira ficha por sinal mesmo durante leitura longa e não ressuscita com a r
     if (!p.colecoes && primeira) { primeira = false; iniciou(); await espera;
       return new Response(JSON.stringify({ registros: [antiga, controle].map(registro => ({ colecao: 'colaboradores', registro })), nextAfter: null }));
     }
-    if (p.colecoes) expect(p.colecoes).toEqual(['colaboradores']);
+    if (p.colecoes) consultasRestritas.push(p.colecoes);
     return new Response(JSON.stringify({ registros: [{ colecao: 'colaboradores', registro: { ...antiga, _rhRev: 2, _apagado: true } }, { colecao: 'colaboradores', registro: controle }], nextAfter: null }));
   }));
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
@@ -139,7 +143,16 @@ it('retira ficha por sinal mesmo durante leitura longa e não ressuscita com a r
   try {
     await sync.pull(true);
     expect(store.obterDinamico('colaboradores')).toEqual([controle]);
-  } finally { liberar(); await geral; }
+  } finally {
+    liberar();
+    await geral;
+    // O sinal invalida a primeira página e a leitura geral dispara outra
+    // sem retornar sua promessa. Espere a nova cópia antes de desmontar o DOM.
+    await vi.waitFor(() => expect(sync.leituraFinanceira().estado).toBe('pronta'), { timeout: 2500 });
+  }
+  expect(consultasRestritas).toEqual([['colaboradores']]);
+  expect(pedidos.filter(p => p === 'rev')).toHaveLength(2);
+  expect(sync.statusSync()).toBe('ok');
   expect(store.obterDinamico('colaboradores')).toEqual([controle]);
   expect(sync.pendentesSync()).toBe(0); expect(pedidos).not.toContain('upsert');
 });

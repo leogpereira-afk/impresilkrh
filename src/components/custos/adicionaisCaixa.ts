@@ -1,3 +1,4 @@
+import { categoriasAdicionais, categoriasValidas } from "@/lib/categoriasAdicionais";
 import type { ContaPlano, Pagamento } from "@/data/types";
 import { adicionais } from "@/lib/adicionaisAno";
 import { idMubiDe } from "@/lib/custos";
@@ -112,7 +113,7 @@ export function detalhesAdicionais(baixas: Baixa[], valorConta: number) {
   };
 }
 
-export type ParcelaCaixa = { chave: string; nome: string; centavos: number; baixas: Baixa[]; revisar: boolean };
+export type ParcelaCaixa = { chave: string; nome: string; centavos: number; baixas: Baixa[]; revisar: boolean; diferenca?: number | null };
 const rotulosFicha = new Map<string, string>(
   Object.entries(tipoPorVerba).map(([k, v]) => [v, adicionais[k as keyof typeof adicionais]]),
 );
@@ -139,6 +140,9 @@ function agrupar(parcelas: ParcelaCaixa[]) {
   for (const p of parcelas) {
     const g = grupos.get(p.chave) ?? { ...p, centavos: 0, baixas: [] };
     g.centavos += p.centavos;
+    g.revisar ||= p.revisar;
+    if (p.diferenca !== undefined) g.diferenca = g.diferenca === null || p.diferenca === null
+      ? null : (grupos.has(p.chave) ? g.diferenca ?? 0 : 0) + p.diferenca;
     g.baixas.push(...p.baixas);
     grupos.set(p.chave, g);
   }
@@ -148,7 +152,36 @@ function agrupar(parcelas: ParcelaCaixa[]) {
   );
 }
 
+// O comparativo por pagamento fornece o valor da categoria. A ficha e os
+// títulos explicam o lançamento, sem redistribuir o caixa nem alterar o RH.
+export function categoriasDoPlano(m: MesCaixa, valor: number, ate: string): ParcelaCaixa[] | null {
+  const c = m.controle;
+  const valores = c?.categorias;
+  if (!m.oficial || !c || !valores || c.ate > ate || !categoriasValidas(valores, c.adicionais)) return null;
+  const baixas = baixasDaConta(m, "2.1.14").filter(l => l.dia <= ate);
+  const parcelas = categoriasAdicionais.map(([codigo, , nome]): ParcelaCaixa => {
+    const grupo = baixas.filter(l => l.codigo === codigo && l.dia <= c.ate);
+    const centavos = valores[codigo];
+    const diferenca = m.noCorte ? centavos - grupo.reduce((s,l)=>s+l.centavos,0) : null;
+    return { chave: codigo, nome, centavos, baixas: grupo, diferenca,
+      revisar: diferenca !== 0 || grupo.some(l => l.situacao !== "Conferida" || verbaDoCaixa(l)[1]) };
+  });
+  const fora = baixas.filter(l => l.dia <= c.ate && !Object.prototype.hasOwnProperty.call(valores, l.codigo));
+  if (fora.length) parcelas.push({
+    chave: "origem", nome: "Baixas sem subconta do plano", centavos: 0, baixas: fora,
+    revisar: true, diferenca: m.noCorte ? -fora.reduce((s,l)=>s+l.centavos,0) : null,
+  });
+  const depois = baixas.filter(l=>l.dia > c.ate);
+  const posterior = depois.reduce((s,l)=>s+l.centavos,0);
+  if (c.adicionais + posterior !== valor) return null;
+  if (depois.length) parcelas.push({chave: "posterior", nome: "Após o corte do plano",
+    centavos: posterior, baixas: depois, revisar: true });
+  return parcelas;
+}
+
 export function abrirConta(m: MesCaixa, valor: number, ate: string) {
+  const oficiais = categoriasDoPlano(m,valor,ate);
+  if (oficiais) return oficiais;
   const linhas = m.baixas.filter(
     (l) => l.dia <= ate && l.verba !== "externo" && contaPrincipal(l.codigo) === "2.1.14",
   );
@@ -190,6 +223,7 @@ export function abrirAno(meses: MesCaixa[]) {
     grupos,
     total: grupos.reduce((n, g) => n + g.centavos, 0),
     pendente: grupos.reduce((n, g) => n + (g.revisar && g.chave !== "saldo" ? g.centavos : 0), 0),
-    diferenca: grupos.find((g) => g.chave === "saldo")?.centavos ?? 0,
+    diferenca: grupos.reduce((s,g)=>s+(g.chave === "saldo" ? g.centavos : g.diferenca ?? 0),0),
+    comPlano: linhas.some(l=>l.chave.startsWith("2.1.14.")),
   };
 }
