@@ -1,0 +1,450 @@
+.ip-central {
+  --ip-ink: #16364e;
+  --ip-soft: #53697e;
+  --ip-line: #d9e3ec;
+  --ip-bg: white;
+  --ip-tint: #f3f7fb;
+  --ip-accent: #086e68;
+  --ip-pale: #e2f6ef;
+  --ip-gold: #89500d;
+  --ip-sand: #fff4db;
+  color: var(--ip-ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  scroll-margin: 12px;
+}
+.dark .ip-central {
+  --ip-ink: #f1f7fa;
+  --ip-soft: #becfda;
+  --ip-line: #374e63;
+  --ip-bg: #132638;
+  --ip-tint: #1d354a;
+  --ip-accent: #84e8d9;
+  --ip-pale: #114441;
+  --ip-gold: #f4cf8a;
+  --ip-sand: #483415;
+}
+.ip-central :is(h3, h2) {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ip-central h3,
+.ip-caption b,
+.ip-foot,
+.ip-central button:not(.sf-part) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ip-central h3 {
+  font-size: 16px;
+}
+.ip-flex,
+.ip-row,
+.ip-dates,
+.ip-tools,
+.ip-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ip-row {
+  justify-content: space-between;
+}
+.ip-central :where(button, select, input:not([type="checkbox"])) {
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  min-height: 38px;
+  background: var(--ip-bg);
+  border: 1px solid var(--ip-line);
+  border-radius: 9px;
+  color: var(--ip-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.ip-central :is(select, input) {
+  text-overflow: ellipsis;
+}
+.ip-central button:focus-visible,
+.ip-central :is(select, input, summary):focus-visible {
+  outline: 3px solid #5296d8;
+  outline-offset: 2px;
+}
+.ip-central button:hover:not(:disabled) {
+  border-color: #639dbc;
+}
+.ip-central button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.ip-central button[aria-pressed="true"],
+.ip-central .ip-download {
+  color: white;
+  background: #173b58;
+  border-color: #173b58;
+}
+.dark .ip-central button[aria-pressed="true"] {
+  background: #255d7e;
+  border-color: #6288a3;
+}
+.ip-central .ip-view {
+  background: var(--ip-bg);
+  border: 1px solid var(--ip-line);
+  padding: 4px;
+  gap: 2px;
+  border-radius: 12px;
+}
+.ip-view button {
+  border: none;
+  min-height: 33px;
+}
+.ip-profile {
+  background: linear-gradient(108deg, #132f48, #16465b);
+  color: white;
+  padding: 18px 22px;
+  gap: 15px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.ip-profile h2 {
+  font-size: clamp(18px, 1.6vw, 23px);
+  line-height: 1.35;
+  margin-bottom: 3px;
+  color: white;
+}
+.ip-profile span {
+  font-size: 12px;
+  color: #cce1ec;
+}
+.ip-profile > div:last-child {
+  flex: 1 1 190px;
+}
+.ip-tools {
+  padding: 9px;
+  border-radius: 12px;
+  background: var(--ip-bg);
+  border: 1px solid var(--ip-line);
+  box-shadow: 0 5px 12px #133e6210;
+}
+.ip-tools label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--ip-soft);
+  font-size: 12px;
+}
+.ip-person {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 255px;
+}
+.ip-person button {
+  padding: 7px;
+}
+.ip-person select {
+  width: 100%;
+}
+.ip-period {
+  gap: 5px;
+}
+.ip-period button,
+.ip-years button {
+  font-size: 12px;
+  min-height: 33px;
+  padding: 6px 10px;
+}
+.ip-box,
+.ip-scroll {
+  min-width: 0;
+  background: var(--ip-bg);
+  border-radius: 14px;
+  border: 1px solid var(--ip-line);
+}
+.ip-box {
+  padding: 17px;
+}
+.ip-box p,
+.ip-memoria p,
+.ip-foot,
+.ip-note,
+.ip-box summary span {
+  color: var(--ip-soft);
+  font-size: 12px;
+}
+.ip-box p {
+  margin: 5px 0;
+}
+.ip-caption b {
+  font-size: 15px;
+}
+.ip-ready,
+.ip-warn {
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.ip-central .ip-warn {
+  color: var(--ip-gold);
+  background: var(--ip-sand);
+}
+.ip-ready {
+  color: var(--ip-accent);
+  background: var(--ip-pale);
+}
+.ip-metrics {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ip-central .ip-metric {
+  display: flex;
+  align-items: stretch;
+  text-align: left;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+  border-radius: 14px;
+  padding: 15px 16px;
+  box-shadow: 0 3px 9px #17385205;
+  overflow-wrap: anywhere;
+  transition: box-shadow 0.15s;
+}
+.ip-central .ip-metric:hover {
+  box-shadow: 0 4px 12px #17385212;
+}
+.ip-metric span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 3px;
+}
+.ip-metric strong,
+.ip-soma strong {
+  font-size: clamp(18px, 1.7vw, 26px);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+.ip-central small {
+  display: block;
+  color: var(--ip-soft);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.ip-central .ip-metric[data-campo="pago"],
+.ip-soma {
+  background: var(--ip-pale);
+  color: var(--ip-accent);
+}
+.ip-central .ip-metric[data-campo="recorrente"] {
+  background: #153651;
+  color: white;
+  border-color: #1e4d6e;
+}
+.ip-metric[data-campo="recorrente"] small {
+  color: #c3e7fa;
+}
+.ip-note button,
+.ip-central .ip-link {
+  color: var(--ip-accent);
+  background: none;
+  border: none;
+  min-height: 24px;
+  font-size: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ip-more summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.ip-more .ip-metrics,
+.ip-years .ip-flex,
+.ip-filtros,
+.ip-box .ip-scroll {
+  margin: 10px 0;
+}
+.ip-more .ip-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+.ip-more strong {
+  font-size: 17px;
+}
+.ip-insights {
+  border-left: 4px solid var(--ip-accent);
+}
+.ip-insights ul {
+  margin-top: 5px;
+  padding-left: 18px;
+  list-style: disc;
+  color: var(--ip-soft);
+}
+.ip-insights li::marker {
+  color: var(--ip-accent);
+}
+.ip-scroll {
+  overflow: auto;
+  max-height: 62vh;
+  scrollbar-width: thin;
+}
+.ip-central :not(.gip-over) > table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  white-space: nowrap;
+}
+.ip-scroll :is(th, td) {
+  padding: 10px 13px;
+  text-align: left;
+  border-bottom: 1px solid var(--ip-line);
+  font-size: 12px;
+}
+.ip-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ip-tint);
+  color: var(--ip-soft);
+}
+.ip-scroll td:last-child {
+  text-align: right;
+}
+.ip-scroll tr:hover {
+  background: var(--ip-tint);
+}
+.ip-scroll .ip-desc {
+  white-space: normal;
+  min-width: 265px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.ip-filtros input {
+  flex: 1 1 200px;
+}
+.ip-target {
+  min-width: 0;
+  scroll-margin: 100px;
+}
+.ip-soma {
+  padding: 16px;
+  border-radius: 10px;
+}
+.ip-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.ip-check input {
+  accent-color: #077771;
+}
+@media (min-height: 650px) and (min-width: 760px) {
+  .ip-tools {
+    position: sticky;
+    top: 4px;
+    z-index: 12;
+  }
+}
+@media (max-width: 980px) {
+  .ip-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ip-tools label,
+  .ip-tools > select {
+    flex: 1 1 190px;
+  }
+  .ip-tools label select {
+    flex: 1;
+  }
+  .ip-dates {
+    width: 100%;
+  }
+}
+@media (max-width: 580px) {
+  .ip-central {
+    gap: 10px;
+  }
+  .ip-profile,
+  .ip-box,
+  .ip-central .ip-metric {
+    padding: 12px;
+  }
+  .ip-metrics {
+    gap: 7px;
+  }
+  .ip-central .ip-metric strong {
+    font-size: 16px;
+  }
+  .ip-period {
+    flex-wrap: nowrap;
+    overflow: auto;
+    padding-bottom: 4px;
+  }
+  .ip-period button {
+    flex-shrink: 0;
+    min-height: 39px;
+  }
+  .ip-tools {
+    gap: 6px;
+  }
+  .ip-filtros > * {
+    flex-grow: 1;
+  }
+  .ip-view button {
+    padding-inline: 8px;
+  }
+  .ip-tools label {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .ip-flex button {
+    justify-content: center;
+  }
+  .ip-central .ip-view {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .ip-central .ip-view button {
+    padding: 6px 4px;
+  }
+  .ip-profile {
+    gap: 8px;
+  }
+  .ip-more .ip-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 365px) {
+  .ip-metrics,
+  .ip-more .ip-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ip-central .ip-metric {
+    transition: none;
+  }
+}
+@media print {
+  .ip-tools {
+    position: static;
+  }
+  .ip-scroll {
+    max-height: none;
+  }
+}

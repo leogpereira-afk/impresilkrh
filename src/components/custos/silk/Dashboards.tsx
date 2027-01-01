@@ -1,3 +1,4 @@
+import { CentralPessoa, type InicioIndividual } from "./CentralPessoa";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -184,6 +185,7 @@ function Central({
   ocultar,
   oculto,
 }: Props) {
+  const [individual,verIndividual]=useState<InicioIndividual>();
   const [modo, mudar] = useState<Modo>("Executivo");
   // Abrir o mês de pagamento quando houver baixas datadas. Competências
   // históricas sem data de baixa continuam acessíveis já na primeira leitura.
@@ -701,6 +703,9 @@ function Central({
       />
     </div>
   );
+  if(individual)return <CentralPessoa inicio={individual} voltar={()=>verIndividual(undefined)} sessao={sessao} comp={fim}
+    primeiro={primeiro} hoje={hoje} fonte={fonte} historico={historico} atual={a} anterior={b} base={base}
+    oculto={oculto} ocultar={ocultar} falha={falha||leitura!=="pronta"}/>;
   if (oculto)
     return (
       <div className="sf">
@@ -1177,6 +1182,7 @@ function Central({
         <>
           <div className="sf-panel sf-row">
             {selecao("pessoa")}
+            {pessoas.length>0&&<button onClick={()=>verIndividual({id:quadro?.id??pessoas[0].id,comparar:false})}>Painel individual</button>}
             {quadro && selecionada && (
               <>
                 <Avatar nome={quadro.nome} foto={quadro.fotoDataUrl} size="lg" />

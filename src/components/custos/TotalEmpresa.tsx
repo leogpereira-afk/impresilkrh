@@ -1,3 +1,5 @@
+import { abrirConta, type ParcelaCaixa } from "./adicionaisCaixa";
+import { VerbasDoAno } from "./VerbasDoAno";
 import { useState } from "react";
 import { Wallet, ChevronRight } from "lucide-react";
 import { formatBRL, formatDate, MESES_PT } from "@/lib/format";
@@ -40,18 +42,20 @@ export function TotalEmpresa({ano,mes:m,ocultar,erro,lendo,abrir,escolher,dispon
     selecionarGrupo(i);
     selecionarConta("");
   };
-  const itens=tipos.filter(t=>grupo===-1||t.i===grupo).flatMap(t=>t.contas);
-  const alvo=codigo||(itens.length===1?itens[0][0]:"");
-  const lancamentos=m.baixas.filter(l=>l.verba!=="externo" && contaPrincipal(l.codigo)===alvo && l.dia<=total.ate);
+  const itens=tipos.filter(t=>grupo===-1||t.i===grupo).flatMap(t=>t.contas).flatMap(([k,v]):ParcelaCaixa[]=>
+    k==="2.1.14" ? abrirConta(m,v,total.ate) : [{chave:k,nome:conta(k),centavos:v,revisar:false,
+      baixas:m.baixas.filter(l=>l.verba!=="externo" && contaPrincipal(l.codigo)===k && l.dia<=total.ate)}]);
+  const alvo=itens.find(i=>i.chave===codigo)??(itens.length===1?itens[0]:undefined);
+  const lancamentos=alvo?.baixas??[];
   const cards=[
     {nome:"Total pago no mês", valor:total.pessoal, nota:"Grupo 2.1 · Impresilk", grupo:-1},
     {nome:"Salários e adiantamentos", valor:total.salario+total.adiantamento, nota:"Incluídos no total", grupo:0},
     {nome:"Adicionais", valor:total.adicionais, nota:"Incluídos no total", grupo:1},
     {nome:"Acumulado até "+nomeMes, valor:acumulado.soma, nota:acumulado.lidos+" de "+ateMes.length+" meses com dados", grupo:-2}
   ];
-  const tabela=(rows:MesCaixa["baixas"])=><div className="gc-over gc-titulos"><table className="gc-table">
+  const tabela=(rows:ParcelaCaixa["baixas"])=><div className="gc-over gc-titulos"><table className="gc-table">
     <thead><tr><th>Conta</th><th>Título</th><th>Baixa</th><th>Valor</th><th>Situação</th></tr></thead>
-    <tbody>{rows.map(l=><tr key={l.id+":"+l.dia}><td>{conta(l.codigo)}</td><td>{l.id}</td><td>{formatDate(l.dia)}</td><td>{dinheiro(l.centavos)}</td><td>{l.situacao}</td></tr>)}</tbody>
+    <tbody>{rows.map(l=><tr key={l.id+":"+l.dia}><td>{conta(l.codigo)}{l.tipoFicha&&<small> · RH · {l.tipoFicha}</small>}</td><td>{l.id}</td><td>{formatDate(l.dia)}</td><td>{dinheiro(l.centavos)}</td><td>{l.situacao}</td></tr>)}</tbody>
   </table></div>;
   const linha=(nome:string,v?:number|null)=><div className="gc-row gc-between"><span>{nome}</span><strong>{dinheiro(v)}</strong></div>;
   return <section className="gc-card gc-total" aria-label="Total de pessoal da empresa">
@@ -92,15 +96,17 @@ export function TotalEmpresa({ano,mes:m,ocultar,erro,lendo,abrir,escolher,dispon
         <div className="gc-row gc-between"><h3>{grupo===-1?"Todas as contas":tiposGasto[grupo].nome}</h3>
           <button type="button" className="gc-link" onClick={()=>mostrarGrupo()}>Fechar detalhe</button></div>
         {!itens.length&&<p>{tipos.length?"Sem movimento nessa categoria.":"Composição por conta indisponível."}</p>}
-        <div className="gc-linhas-caixa">{itens.map(([k,v])=>
-          <button type="button" key={k} aria-pressed={alvo===k} onClick={()=>selecionarConta(k)}>
-            <span>{conta(k)}</span><b>{dinheiro(v)}</b></button>)}</div>
+        <div className="gc-linhas-caixa">{itens.map(i=>
+          <button type="button" key={i.chave} data-revisao={i.revisar} aria-pressed={alvo===i} onClick={()=>selecionarConta(i.chave)}>
+            <span>{i.nome}</span><b>{dinheiro(i.centavos)}</b>
+            {i.revisar&&<small>{i.chave==="saldo"?"Plano menos baixas":"A conferir"}</small>}</button>)}</div>
         {alvo&&<>
-          <p className="gc-info">{conta(alvo)} · {lancamentos.length} baixas disponíveis até {formatDate(total.ate)}.
-            Os títulos podem diferir do plano por faturas, juros ou notas com várias contas.</p>
+          <p className="gc-info">{alvo.nome}{alvo.chave.startsWith("verba:")?" · Origem 2.1.14":""} · {lancamentos.length===1?"1 baixa disponível":lancamentos.length+" baixas disponíveis"} até {formatDate(total.ate)}.
+            {lancamentos.some(l=>l.pista)?"O nome vem do plano de vencimentos do mês. Nenhum vínculo com a ficha foi atribuído.":alvo.chave==="saldo"?"A diferença preserva o total do plano. Não representa um novo pagamento.":"Os títulos podem diferir do plano por faturas, juros ou notas com várias contas."}</p>
           {lancamentos.length>0&&tabela(lancamentos)}
         </>}
       </div>}
+      {!ocultar&&<VerbasDoAno key={m.mes.slice(0,4)} ano={m.mes.slice(0,4)} meses={ano.meses}/>}
       <div className="gc-row gc-between"><span>O total inclui encargos e despesas coletivas. O vínculo identifica quem recebeu sem alterar o caixa.</span>
         {m.api&&<button type="button" className="gc-link" onClick={()=>trocar(2)}>{m.semFicha} sem ficha · {m.conferir} a conferir <ChevronRight size={14}/></button>}</div>
       <details><summary>Como o plano e as baixas se relacionam</summary>
@@ -121,7 +127,7 @@ export function TotalEmpresa({ano,mes:m,ocultar,erro,lendo,abrir,escolher,dispon
         <p>Diferença = plano menos baixas até a data do plano. Valor positivo indica que o plano é maior.</p>
         <div className="overflow-x-auto"><table className="gc-table"><thead><tr><th>Conta</th><th>Plano</th><th>Baixas</th><th>Diferença</th></tr></thead>
         <tbody>{contas.map(c=><tr key={c.codigo}><th>{!ocultar&&tipos.some(t=>t.contas.some(([k])=>k===c.codigo))?
-          <button type="button" className="gc-link" onClick={()=>{mostrarGrupo(-1);selecionarConta(c.codigo)}}>{conta(c.codigo)}<ChevronRight size={12}/></button>
+          <button type="button" className="gc-link" onClick={()=>{if(c.codigo==="2.1.14")mostrarGrupo(1);else{mostrarGrupo(-1);selecionarConta(c.codigo)}}}>{conta(c.codigo)}<ChevronRight size={12}/></button>
           :conta(c.codigo)}</th><td>{dinheiro(c.plano)}</td><td>{dinheiro(c.titulos)}</td><td>{dinheiro(c.titulos==null?null:c.plano-c.titulos)}</td></tr>)}</tbody>
         <tfoot><tr><th>Total</th><td>{dinheiro(m.controle?.pessoal)}</td><td>{dinheiro(m.noCorte?.pessoal)}</td><th>{dinheiro(diferenca)}</th></tr></tfoot></table></div>
       </> : <p>Sem composição por conta. Confira o relatório em Caixa e folha.</p>}

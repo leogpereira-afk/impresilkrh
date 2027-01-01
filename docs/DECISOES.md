@@ -161,3 +161,9 @@ Registro por Codex. Aplicação em Custos e nos componentes financeiros da vers�
 A direção pediu controles preventivos no Financeiro e autorizou "Pode publicar os controles depois dos testes". A revisão dos vínculos exige consulta ao ERP e escolha por título. Nenhuma exclusão automática por igualdade de data e valor. Arquivar um vínculo pessoal de fornecedor preserva a origem e não cria rateio. Mantida D-005 para a confirmação de cada lote.
 
 Registro por Codex em [Controles financeiros](2026-12-31-controles-financeiros.md).
+
+## D-038 · 31/12/2026 · Consulta individual e composição dos adicionais
+
+No Financeiro do RH, a direção autorizou “incluir o botão de custo recorrente no dashboard individual de cada funcionário testar tudo e subir sem perder nenhum dado”. Em seguida pediu “olhar no ano inteiro” e retirar o cartão genérico de adicionais em Todas as contas. A lista da equipe permanece disponível. A visão individual permite consultar períodos, comparar e abrir o cálculo. A visão executiva apresenta as verbas, valores a conferir e diferenças do plano, preservando a conta de origem para a conciliação.
+
+Registro por Codex em [Painel individual e verbas do ano](2026-12-31-individual.md). Aplicação no Financeiro do RH, versão v47. A publicação desta interface mantém as regras de acesso e as decisões sobre gravações. Eventuais ajustes na contabilidade dependem de identificação e confirmação específicas.

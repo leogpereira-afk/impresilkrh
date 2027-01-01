@@ -149,3 +149,13 @@
   .gc-total select{width:100%;min-width:0}
 }
 @media(max-width:340px){.gc-caixa-kpis,.gc-gastos{grid-template-columns:1fr}}
+
+.gc .gc-analise{justify-self:start;max-width:100%}
+.gc .gc-analise button{min-height:36px;padding-inline:14px}
+.gc .gc-mensal{font-size:inherit;color:var(--blue);margin-right:9px;text-decoration:underline;text-underline-offset:2px}
+.gc-ano-verbas{margin:12px 0;background:#f5f9fd;border:1px solid #d7e4ef;border-radius:12px;padding:12px}
+.gc-ano-verbas summary{cursor:pointer;font-weight:650;color:#154774}
+.gc-ano-verbas p,.gc-ano-verbas .gc-row{margin:10px 0}
+.gc-ano-verbas .gc-table details p{white-space:normal;min-width:200px}
+.gc-total .gc-linhas-caixa small{width:100%}
+.gc-total .gc-linhas-caixa [data-revisao=true]{background:#fff4dc;color:#754204}

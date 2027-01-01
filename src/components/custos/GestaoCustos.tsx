@@ -1,5 +1,7 @@
+import { comVerbasDasFichas } from "./adicionaisCaixa";
 import { TotalEmpresa } from "./TotalEmpresa";
-import { useMemo, useState } from "react";
+import type { InicioIndividual } from "./silk/CentralPessoa";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Activity, ArrowLeft, ArrowUpRight, BarChart3, Building2, ChevronRight, CircleAlert, Eye, EyeOff, GitCompareArrows, LayoutDashboard, SlidersHorizontal, Users, Wallet } from "lucide-react";
 import type { Colaborador, Pagamento } from "@/data/types";
 import { compLabel, compLabelLongo, idMubiDe } from "@/lib/custos";
@@ -17,6 +19,7 @@ import { Modal } from "@/components/ui/modal";
 import { CompararGestao } from "./CompararGestao";
 import "./GestaoCustos.css";
 
+const CentralPessoa = lazy(() => import("./silk/CentralPessoa").then(m=>({default:m.CentralPessoa})));
 const paginas = [
   ["Visão executiva", LayoutDashboard], ["Por setor", Building2], ["Pessoas", Users],
   ["Comparativos", GitCompareArrows], ["Evolução", BarChart3], ["Auditoria", Activity],
@@ -68,14 +71,14 @@ function Serie({serie,ocultar,brl,abrir}:{serie:MesGestao[];ocultar:boolean;brl:
     </button>)}
   </div>;
 }
-function Lista({linhas,brl,abrir,rubrica}:{linhas:LinhaGestao[];brl:Dinheiro;abrir:(id:string)=>void;rubrica?:Rubrica}){
+function Lista({linhas,brl,abrir,rubrica,painel}:{painel?:(id:string)=>void;linhas:LinhaGestao[];brl:Dinheiro;abrir:(id:string)=>void;rubrica?:Rubrica}){
   const visiveis=rubrica?linhas.filter(l=>l[rubrica]!=null):linhas;
   const titulo=categorias.find(([k])=>k===rubrica)?.[1];
   return <div className="gc-over"><table className="gc-table"><thead><tr><th>Pessoa e ID</th><th>Área / setor</th><th>Vínculo</th>{rubrica?<th>{titulo}</th>:<><th>Pago</th><th>13º salário</th><th>Honorários e adicionais</th><th>Encargos</th><th>Rateio</th><th>Realizado</th></>}</tr></thead>
     <tbody>{visiveis.map(l=><tr key={l.pessoa.id}>
-      <th><div className="gc-colaborador"><Foto pessoa={l.pessoa}/><div>
-        <button type="button" className="gc-link" onClick={()=>abrir(l.pessoa.id)}>{nome(l.pessoa)} <ChevronRight size={14}/></button>
-        <small>{l.cargo}{l.fora?" · Fora do quadro":l.faltas?" · Sem baixa":" · Com baixa"}</small>
+      <th><div className="gc-colaborador">{painel?<button type="button" aria-label={"Abrir painel de "+nome(l.pessoa)} onClick={()=>painel(l.pessoa.id)}><Foto pessoa={l.pessoa}/></button>:<Foto pessoa={l.pessoa}/>}<div>
+        <button type="button" className="gc-link" onClick={()=>(painel??abrir)(l.pessoa.id)}>{nome(l.pessoa)} <ChevronRight size={14}/></button>
+        <small>{painel&&<button type="button" onClick={()=>abrir(l.pessoa.id)} className="gc-mensal">Resumo do mês</button>}{l.cargo}{l.fora?" · Fora do quadro":l.faltas?" · Sem baixa":" · Com baixa"}</small>
       </div></div></th>
       <td>{l.area}<small>{l.setor}</small></td><td>{l.contrato}</td>{rubrica?<td><strong>{brl(l[rubrica])}</strong></td>:<><td>{brl(l.pago)}</td>
       <td>{brl(l.decimo)}</td><td>{brl(l.adicionais)}</td><td>{brl(l.encargos)}</td><td>{brl(l.rateio)}</td>
@@ -125,6 +128,7 @@ function PessoaDetalhe({linha,fonte,comp,brl,ocultar,abrirFicha}:{linha:LinhaGes
 
 export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte:origem,comp,competencias,escolher,sessao,esperada,hoje,historico,rodada,leitura,falha,plano,abrirAba,abrirFicha}:Props){
   const [baseData,setBaseData]=useState<Base>("baixa");
+  const [individual,verIndividual]=useState<InicioIndividual>();
   const [pag,setPag]=useState(() => Math.max(0, ["resumo","setores","pessoas","comparativos","evolucao","auditoria"].indexOf(visaoInicial ?? "")));
   const [f,setF]=useState(semFiltros);
   const [dim,setDim]=useState<Dim>(visaoInicial === "setores" ? "setores" : "areas");
@@ -143,7 +147,11 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
   const fonte=useMemo(()=>fonteDoPeriodo(origem,baseData,hoje,ano,
     [...(caixaAnterior.dados??[]),...(consulta.dados??[])],historico),
     [origem,baseData,hoje,ano,caixaAnterior.dados,consulta.dados,historico]);
-  const caixa=useMemo(()=>caixaDaEmpresa(ano,hoje,esperada,consulta.dados??[],historico),[ano,hoje,esperada,consulta.dados,historico]);
+  const {items:planoAno}=useColecao("planoContas");
+  const caixa=useMemo(()=>{
+    const dados=caixaDaEmpresa(ano,hoje,esperada,consulta.dados??[],historico);
+    return {...dados,meses:comVerbasDasFichas(dados.meses,historico,planoAno)};
+  },[ano,hoje,esperada,consulta.dados,historico,planoAno]);
   const caixaMes=caixa.meses.find(m=>m.mes===comp);
 
   const adicionaisMes=consulta.dados?.find(d=>d.mes===comp&&d.estado==="concluida")?.dados;
@@ -195,8 +203,21 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
   const tituloMes=compLabelLongo(comp);
   const faixa=<div className="gc-row gc-between"><div><strong>{tituloMes}</strong> · {baseData==="baixa"?"Pagamentos":"Vencimentos"} de {formatDate(janela.inicio)} a {formatDate(janela.fim)}</div>
     <span>{mes.parcial?"Base parcial":"Base conferida"} · {quadroPagos} de {mes.quadro} com baixa no quadro{mes.fora>0?" · "+mes.fora+" fora do quadro":""}</span></div>;
+  const autoriza=sessao.startsWith("ADMIN_RH:");
+  function mostrar(id:string,comparar=false){detalhe(undefined);verIndividual({id,comparar})}
+  const primeira=visivel[0]?.pessoa.id??origem.colaboradores.find(c=>!c.ehDirecao&&c.statusId!=="direcao")?.id;
+  if(individual&&autoriza)return <Suspense fallback={<p role="status">Abrindo painel individual…</p>}>
+    <CentralPessoa inicio={individual} voltar={()=>verIndividual(undefined)} sessao={sessao} comp={comp}
+      primeiro={[...competencias].sort()[0]||comp} hoje={hoje} fonte={origem} historico={historico}
+      atual={consulta} anterior={caixaAnterior} base={baseData} oculto={olho} ocultar={ocultar} falha={falha||leitura!=="pronta"}/>
+  </Suspense>;
   return <div className="gc">
     <div className="gc-nav">{paginas.map(([rotulo,Icon],i)=><button type="button" key={rotulo} aria-pressed={pag===i} onClick={()=>{ if (i===1 && pag!==1) setDim("setores"); setPag(i); }}><Icon size={16}/>{rotulo}</button>)}</div>
+    {pag===2&&autoriza&&!olho&&<div className="gc-toggle gc-analise" role="group" aria-label="Visão de pessoas">
+      <button type="button" aria-pressed="true">Equipe</button>
+      <button type="button" disabled={!primeira} onClick={()=>primeira&&mostrar(primeira)}>Individual</button>
+      <button type="button" disabled={!primeira} onClick={()=>primeira&&mostrar(primeira,true)}>Comparar</button>
+    </div>}
     <div className="gc-controles">
       <Seletor label="Período" value={baseData} options={[["baixa","Data de pagamento"],["competencia","Competência · 16 a 15"]]} onChange={v=>{setBaseData(v as Base);detalhe(undefined)}}/>
       <Seletor label={baseData==="baixa"?"Mês":"Competência"} options={[...competencias].reverse().map(m=>[m,compLabelLongo(m)])} value={comp} onChange={v=>{escolher(v);if(de>v)inicio("");if(ref>=v)referencia("")}}/>
@@ -303,8 +324,8 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
     </section>}
     {pag===2&&<section className="gc-card"><div className="gc-row gc-between"><h3>Pessoas · {visivel.length}</h3>
       <input value={busca} placeholder="Nome ou ID" aria-label="Buscar pessoa na lista" onChange={e=>buscar(e.target.value)}/></div>
-      <p className="gc-sub">Abra o nome para ver cada pagamento. O 13º e os adicionais já fazem parte do pago. O realizado inclui encargos e rateio confirmados.</p>
-      <Lista linhas={visivel} brl={brl} abrir={pessoa}/></section>}
+      <p className="gc-sub">{autoriza&&!olho?"Abra a foto ou o nome para explorar o histórico individual.":"Abra o nome para ver cada pagamento."} O 13º e os adicionais já fazem parte do pago. O realizado inclui encargos e rateio confirmados.</p>
+      <Lista linhas={visivel} brl={brl} abrir={pessoa} painel={autoriza&&!olho?mostrar:undefined}/></section>}
     {pag===3&&<CompararGestao mes={mes} serie={serie.slice(-12)} ocultar={olho} abrirPessoa={pessoa}/>}
     {pag===4&&<>
       <section className="gc-card">
