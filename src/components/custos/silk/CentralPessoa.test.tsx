@@ -55,16 +55,16 @@ const fonte: FonteGestao = {
 };
 const consulta = { dados: [], lendo: false, erro: false };
 const voltar = vi.fn();
-type Opcao = { sessao?: string; id?: string; falha?: boolean; comparar?: boolean };
-function Tela({ sessao = "ADMIN_RH:ficticio", id = "a", falha = false, comparar = false }: Opcao) {
+type Opcao = { sessao?: string; id?: string; falha?: boolean; comparar?: boolean; fonte?: FonteGestao };
+function Tela({ sessao = "ADMIN_RH:ficticio", id = "a", falha = false, comparar = false, fonte: dados = fonte }: Opcao) {
   const [oculto, ocultar] = useState(false);
   return (
     <CentralPessoa
       sessao={sessao}
       inicio={{ id, comparar }}
       voltar={voltar}
-      fonte={fonte}
-      historico={pagamentos}
+      fonte={dados}
+      historico={dados.todos}
       base="baixa"
       comp={atual}
       primeiro={anterior}
@@ -95,16 +95,92 @@ const botao = (nome: string) =>
   [...div.querySelectorAll("button")].find((b) => texto(b) === nome || b.getAttribute("aria-label") === nome)!;
 const clicar = (nome: string) => act(() => botao(nome).click());
 const indicador = (k: string) => texto(div.querySelector('[data-campo="' + k + '"] strong')!);
-function escolher(campo: string, valor: string) {
-  const select = div.querySelector<HTMLSelectElement>('select[aria-label="' + campo + '"]')!;
+function selecionarOpcao(select: HTMLSelectElement, valor: string) {
   act(() => {
     select.value = valor;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   expect(select.value).toBe(valor);
 }
+function escolher(campo: string, valor: string) {
+  selecionarOpcao(div.querySelector<HTMLSelectElement>('select[aria-label="' + campo + '"]')!, valor);
+}
+const escolherMes = (mes: string) =>
+  selecionarOpcao(div.querySelector<HTMLSelectElement>(".ip-tools label select")!, mes);
 const recebidoComparado = () =>
   [...div.querySelectorAll("tbody tr")].find((tr) => texto(tr.querySelector("th")!) === "Total recebido")!;
+const opcoesFuncionario = () =>
+  Array.from(div.querySelectorAll<HTMLOptionElement>('select[aria-label="Funcionário"] option'), (o) => o.value);
+
+const baixasDoFiltro = [
+  pg("a", "Salário", 100),
+  pg("b", "Salário", 80, anterior),
+  pg("c", "Rescisão", 40),
+  pg("d", "FGTS", 10),
+  { ...pg("e", "Salário", 60), statusErp: "Em aberto" },
+  pg("f", "EPI", 5),
+  pg("g", "Salário", 0),
+  pg("h", "Salário", -20),
+  pg("i", "Comissão", 35, atual, "2028-03"),
+];
+const fonteDoFiltro: FonteGestao = {
+  ...fonte,
+  colaboradores: Array.from("abcdefghij", (id, i) =>
+    id === "c"
+      ? { ...cadastro(id, i + 1), statusId: "inativo", dataDesligamento: "2027-12-15" }
+      : cadastro(id, i + 1),
+  ),
+  pagamentos: baixasDoFiltro,
+  todos: baixasDoFiltro,
+  nomeStatus: (id) => (id === "inativo" ? "Inativo" : "Ativo"),
+};
+
+it("lista e percorre só as fichas com recebimento no mês, inclusive após desligamento", () => {
+  abrir({ id: "b", fonte: fonteDoFiltro });
+  expect(opcoesFuncionario()).toEqual(["a", "c"]);
+  expect(indicador("pago")).toBe("R$ 100,00");
+  clicar("Próximo funcionário");
+  expect(indicador("pago")).toBe("R$ 40,00");
+  expect(texto(div.querySelector(".ip-profile")!)).toContain("Inativo");
+  expect(botao("Próximo funcionário").disabled).toBe(true);
+  clicar("Funcionário anterior");
+  expect(indicador("pago")).toBe("R$ 100,00");
+  escolherMes(anterior);
+  expect(opcoesFuncionario()).toEqual(["b"]);
+  expect(indicador("pago")).toBe("R$ 80,00");
+});
+
+it("refaz a lista pela base escolhida e inclui quem recebeu em um dos meses da seleção", () => {
+  abrir({ fonte: fonteDoFiltro });
+  escolher("Período da análise", "competencia");
+  expect(opcoesFuncionario()).toEqual(["a", "c", "i"]);
+  escolher("Período da análise", "baixa");
+  clicar("Últimos 3 meses");
+  expect(opcoesFuncionario()).toEqual(["a", "b", "c"]);
+});
+
+it("mantém o filtro de mês disponível quando o período não tem recebimentos", () => {
+  abrir({ fonte: fonteDoFiltro });
+  escolherMes("2028-04");
+  expect(texto()).toContain("Nenhum pagamento individual identificado no período");
+  expect(div.querySelector(".ip-profile,[data-campo]")).toBeNull();
+  expect(botao("Funcionário anterior").disabled).toBe(true);
+  expect(botao("Próximo funcionário").disabled).toBe(true);
+  expect(botao("Salvar PDF").disabled).toBe(true);
+  escolherMes(atual);
+  expect(opcoesFuncionario()).toEqual(["a", "c"]);
+  expect(indicador("pago")).toBe("R$ 100,00");
+});
+
+it("oferece para comparar apenas outra pessoa com recebimento no mesmo período", () => {
+  abrir({ comparar: true, fonte: fonteDoFiltro });
+  escolher("Comparar com", "pessoa");
+  const par = div.querySelector<HTMLSelectElement>('select[aria-label="Segundo funcionário"]')!;
+  expect(Array.from(par.options, (o) => o.value)).toEqual(["c"]);
+  escolherMes(anterior);
+  expect(div.querySelector('select[aria-label="Segundo funcionário"]')).toBeNull();
+  expect(div.querySelector<HTMLSelectElement>('select[aria-label="Comparar com"]')!.value).toBe("anterior");
+});
 
 it.each(["", "COLABORADOR:teste", "ADMIN_RH_FALSO:teste"])(
   "recusa a sessão '%s' sem montar controles ou dados",

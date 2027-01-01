@@ -2,7 +2,7 @@ import type { Pagamento } from "@/data/types";
 import { cent, somar, serieMeses, type Linha, type MesBI } from "./analisesSilk";
 import { idMubiDe } from "./custos";
 import { ehDecimo } from "./gestaoCustos";
-import { grupoDoItem, janela, mesValido, moverMes } from "./painelIndividual";
+import { ganhos, grupoDoItem, janela, mesValido, moverMes } from "./painelIndividual";
 import { nomeDoPlano, planoDaDescricao } from "./tipoDoPlano";
 
 export const opcoesPeriodo = {
@@ -280,6 +280,19 @@ export function serieDaPessoa(dados: MesBI[], id: string, incluir = false) {
     ),
   );
 }
+
+export function idsComRecebimento(dados: MesBI[]) {
+  const ids = new Set<string>();
+  for (const mes of dados) {
+    for (const linha of mes.linhas) {
+      if (linha.itens.some((i) => cent(i.valor) > 0 && ganhos.includes(grupoDoItem(i.tipo)))) {
+        ids.add(linha.id);
+      }
+    }
+  }
+  return ids;
+}
+
 // O total de referência é a soma das médias mensais de quem recebeu.
 // Sem imputar zero a pessoas ausentes nem redividir o custo coletivo.
 export function referenciaGrupo(

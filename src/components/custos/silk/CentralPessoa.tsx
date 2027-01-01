@@ -31,6 +31,7 @@ import {
   mesesReferencia,
   mesesPessoa,
   opcoesPeriodo,
+  idsComRecebimento,
   serieDaPessoa,
   consolidar,
   diferencas,
@@ -113,7 +114,7 @@ function Central({
   ocultar,
   falha,
 }: Props) {
-  const [id, trocarPessoa] = useState(inicio.id);
+  const [selecionado, trocarPessoa] = useState(inicio.id);
   const [comparar, mudarVisao] = useState(inicio.comparar);
   const [base, mudarBase] = useState(padrao);
   const [modo, mudarModo] = useState<PeriodoPessoa>("mes");
@@ -129,15 +130,11 @@ function Central({
   const [foco, filtrar] = useState({ mes: "", verba: "", n: 0, contexto: "" });
   const cabecalho = useRef<HTMLDivElement>(null);
   const extrato = useRef<HTMLDivElement>(null);
-  const funcionarios = useMemo(
+  const fichas = useMemo(
     () =>
       fonte.colaboradores.filter((c) => !ehSocio(c)).sort((a, b) => nome(a).localeCompare(nome(b), "pt-BR")),
-    [fonte],
+    [fonte.colaboradores],
   );
-  const pos = funcionarios.findIndex((c) => c.id === id);
-  const pessoa = funcionarios[pos];
-  const pares = funcionarios.filter((c) => c.id !== id);
-  const outro = pares.find((c) => c.id === par) ?? pares[0];
   const ano = Number(comp.slice(0, 4));
   const inicioHistorico = mesValido(primeiro) ? primeiro : comp;
   const limite = [hoje.slice(0, 7), comp].sort().reverse()[0];
@@ -150,8 +147,6 @@ function Central({
         : mesesPessoa(modo, fim, de, lista),
     [modo, fim, de, lista, min, limite],
   );
-  const criterio = comparar ? ref : "anterior";
-  const refs = useMemo(() => mesesReferencia(meses, criterio), [meses, criterio]);
   const anos = anosDe(serieMeses(inicioHistorico, limite));
   const extras = anos.filter((a) => a >= 2026 && a !== ano && a !== ano - 1);
   const caixas = useMemo(
@@ -162,10 +157,6 @@ function Central({
     ],
     [anterior.dados, atual.dados, outros],
   );
-  const anosUsados = anosDe([...meses, ...refs]).filter((n) => n >= 2026 && anos.includes(n));
-  const consultas = anosUsados.map((a) => (a === ano ? atual : a === ano - 1 ? anterior : outros[a]));
-  const lendo = consultas.some((c) => !c || c.lendo);
-  const problema = falha || consultas.some((c) => c?.erro);
   const obter = useMemo(() => {
     const fonteBI = fonteAnalitica(fonte, base, hoje, caixas, historico, () => "", {});
     const cache = new Map<string, ReturnType<typeof fonteBI>>();
@@ -174,7 +165,27 @@ function Central({
       return cache.get(m)!;
     };
   }, [fonte, base, hoje, caixas, historico]);
-  const [principal, comparado] = useMemo(() => [meses.map(obter), refs.map(obter)], [meses, refs, obter]);
+  const principal = useMemo(() => meses.map(obter), [meses, obter]);
+  const funcionarios = useMemo(() => {
+    const pagos = idsComRecebimento(principal);
+    return fichas.filter((c) => pagos.has(c.id));
+  }, [fichas, principal]);
+  const fichaDisponivel = fichas.some((c) => c.id === selecionado);
+  const pos = Math.max(0, funcionarios.findIndex((c) => c.id === selecionado));
+  const pessoa = fichaDisponivel ? funcionarios[pos] : undefined;
+  const id = pessoa?.id ?? "";
+  const pares = funcionarios.filter((c) => c.id !== id);
+  const outro = pares.find((c) => c.id === par) ?? pares[0];
+  const criterio = comparar && (ref !== "pessoa" || outro) ? ref : "anterior";
+  const refs = useMemo(() => mesesReferencia(meses, criterio), [meses, criterio]);
+  const comparado = useMemo(() => refs.map(obter), [refs, obter]);
+  const anosUsados = anosDe([...meses, ...refs]).filter((n) => n >= 2026 && anos.includes(n));
+  const consultas = anosUsados.map((a) => (a === ano ? atual : a === ano - 1 ? anterior : outros[a]));
+  const lendo = consultas.some((c) => !c || c.lendo);
+  const problema = falha || consultas.some((c) => c?.erro);
+  useEffect(() => {
+    if (id && !lendo && id !== selecionado) trocarPessoa(id);
+  }, [id, lendo, selecionado]);
   const pontos = useMemo(() => serieDaPessoa(principal, id, incluir), [principal, id, incluir]);
   const alvo = criterio === "pessoa" ? (outro?.id ?? "") : id;
   const contrapontos = useMemo(() => serieDaPessoa(comparado, alvo, incluir), [comparado, alvo, incluir]);
@@ -327,8 +338,8 @@ function Central({
           {oculto ? <Eye size={16} /> : <EyeOff size={16} />}
           {oculto ? "Mostrar valores" : "Ocultar valores"}
         </button>
-        {!oculto && pessoa && (
-          <button className="ip-download" disabled={!meses.length || lendo} onClick={pdf}>
+        {!oculto && fichaDisponivel && (
+          <button className="ip-download" disabled={!pessoa || lendo} onClick={pdf}>
             <Download size={16} />
             Salvar PDF
           </button>
@@ -343,14 +354,14 @@ function Central({
         <p role="status">Modo reunião · valores e identificação ocultos</p>
       </div>
     );
-  if (!pessoa)
+  if (!fichaDisponivel)
     return (
       <div className="ip-central">
         {navegacao}
         <p role="status">Ficha indisponível nesta consulta. Volte à equipe e selecione outra pessoa.</p>
       </div>
     );
-  const contrato = contratoDaFicha(pessoa, fonte.nomeStatus(pessoa.statusId ?? ""));
+  const contrato = pessoa && contratoDaFicha(pessoa, fonte.nomeStatus(pessoa.statusId ?? ""));
   const dicas: Partial<Record<Indicador, string>> = {
     pago: "Inclui 13º, benefícios e adicionais",
     realizado: "Baixas pessoais, encargos e rateio",
@@ -380,7 +391,6 @@ function Central({
       ? (totais.adicionais / totais.pago) * 100
       : null;
   const tempo = variacao(totais.extrasHora, antes.extrasHora, incompleto);
-  const semValor = totais.realizado == null;
   const anoEscolhido = fim.slice(0, 4);
   const referenciaMes = (
     <label>
@@ -402,27 +412,29 @@ function Central({
         <AnoExtra key={a} ano={a} sessao={sessao} guardar={guardar} />
       ))}
       {navegacao}
-      <header className="ip-profile">
-        <Avatar
-          nome={pessoa.nome}
-          size="lg"
-          foto={pessoa.fotoDataUrl?.startsWith("data:image/") ? pessoa.fotoDataUrl : undefined}
-        />
-        <div>
-          <h2>{nome(pessoa)}</h2>
+      {pessoa && (
+        <header className="ip-profile">
+          <Avatar
+            nome={pessoa.nome}
+            size="lg"
+            foto={pessoa.fotoDataUrl?.startsWith("data:image/") ? pessoa.fotoDataUrl : undefined}
+          />
           <div>
-            {fonte.nomeCargo(pessoa) || "Sem cargo"} ·{" "}
-            {pessoa.areaId ? fonte.nomeArea(pessoa.areaId) : "Sem área"} · {pessoa.setor || "Sem setor"}
+            <h2>{nome(pessoa)}</h2>
+            <div>
+              {fonte.nomeCargo(pessoa) || "Sem cargo"} ·{" "}
+              {pessoa.areaId ? fonte.nomeArea(pessoa.areaId) : "Sem área"} · {pessoa.setor || "Sem setor"}
+            </div>
+            <span>
+              {contrato} · {fonte.nomeStatus(pessoa.statusId ?? "") || "Situação não informada"} · Admissão{" "}
+              {formatDate(pessoa.dataAdmissao)} ·{" "}
+              {pessoa.dataDesligamento
+                ? "Saída " + formatDate(pessoa.dataDesligamento)
+                : tempoDeCasa(pessoa.dataAdmissao) + " de empresa"}
+            </span>
           </div>
-          <span>
-            {contrato} · {fonte.nomeStatus(pessoa.statusId ?? "") || "Situação não informada"} · Admissão{" "}
-            {formatDate(pessoa.dataAdmissao)} ·{" "}
-            {pessoa.dataDesligamento
-              ? "Saída " + formatDate(pessoa.dataDesligamento)
-              : tempoDeCasa(pessoa.dataAdmissao) + " de empresa"}
-          </span>
-        </div>
-      </header>
+        </header>
+      )}
       <div className="ip-tools">
         <div className="ip-person">
           <button
@@ -432,7 +444,8 @@ function Central({
           >
             <ChevronLeft size={17} />
           </button>
-          <select aria-label="Funcionário" value={id} onChange={(e) => trocarPessoa(e.target.value)}>
+          <select aria-label="Funcionário" value={id} disabled={!pessoa} onChange={(e) => trocarPessoa(e.target.value)}>
+            {!pessoa && <option value="">Sem pessoas no período</option>}
             {funcionarios.map((c) => (
               <option key={c.id} value={c.id}>
                 {nome(c)}
@@ -441,7 +454,7 @@ function Central({
           </select>
           <button
             aria-label="Próximo funcionário"
-            disabled={pos === funcionarios.length - 1}
+            disabled={pos >= funcionarios.length - 1}
             onClick={() => trocarPessoa(funcionarios[pos + 1].id)}
           >
             <ChevronRight size={17} />
@@ -527,6 +540,14 @@ function Central({
       {erroPdf && <p role="alert">Não foi possível exportar. Tente novamente.</p>}
       {!meses.length ? (
         <p role="status">Escolha pelo menos um mês e confira a ordem das datas.</p>
+      ) : !pessoa ? (
+        <p className="ip-warn" role="status">
+          {lendo
+            ? "Consultando pagamentos do período…"
+            : problema
+              ? "Não foi possível confirmar pagamentos neste período."
+              : "Nenhum pagamento individual identificado no período."}
+        </p>
       ) : (
         <>
           <div className="ip-row ip-caption">
@@ -539,25 +560,15 @@ function Central({
                 ? "Atualizando dados"
                 : problema
                   ? "Consulta incompleta"
-                  : semValor
-                    ? "Sem registro"
-                    : parcial
-                      ? "Base parcial"
-                      : "Base conferida"}{" "}
+                  : parcial
+                    ? "Base parcial"
+                    : "Base conferida"}{" "}
               · {recebidos} de {meses.length} meses com baixa
             </span>
           </div>
           {problema && (
             <p role="alert">
               Falha na leitura. Valores disponíveis podem estar incompletos. Variações suspensas.
-            </p>
-          )}
-          {!recebidos && (
-            <p className="ip-warn">
-              Sem pagamento individual identificado.{" "}
-              {semValor
-                ? "Experimente outro período ou a outra base de datas."
-                : "Há apenas encargos ou rateios."}
             </p>
           )}
           <div className="ip-metrics">{chaves.slice(0, 4).map(card)}</div>
@@ -576,7 +587,7 @@ function Central({
                 <div className="ip-flex">
                   <select
                     aria-label="Comparar com"
-                    value={ref}
+                    value={criterio}
                     onChange={(e) => referencia(e.target.value as Referencia)}
                   >
                     {Object.entries(referencias).map(([k, v]) => (
