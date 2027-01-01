@@ -181,3 +181,7 @@ A direção pediu “corrigir o rh pra vincular os pagamentos dos freelancers, s
 ## Pendência da entrega de 01/01/2027
 
 - P-005 (publicação do Financeiro) · aberta por Codex em 01/01/2027 · Aguardar autorização para a migração e a tela de vínculos e comparação mensal.
+
+## D-041 · 01/01/2027 · Publicação da versão 49
+
+A direção autorizou “pode subir a v49 completa no servidor e na tela sincronizar com o mubi”. Encerra a P-005. A autorização abrange a migração de vínculos, a tela e a consulta de caixa. A auditoria preserva os títulos e os pagamentos. Mantida a D-005. Fonte desta decisão registrada por Codex na conversa de implantação do Financeiro do RH.
