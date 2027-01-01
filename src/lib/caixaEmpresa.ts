@@ -1,3 +1,4 @@
+import { indiceFreelancers } from "./vinculosFreelancer";
 import type { Pagamento } from "@/data/types";
 import { adicionais, type CaixaMes } from "./adicionaisAno";
 import type { MovimentoPessoal } from "../../supabase/functions/_shared/caixaEmpresa";
@@ -40,6 +41,7 @@ export function semEmpresa(d: CaixaMes["dados"] | undefined) {
 // O controle do plano e a consulta de títulos medem o mesmo caixa. Selecionar
 // uma única fonte por mês. Nunca acrescentar à soma a folha por competência.
 export function caixaDaEmpresa(ano: number, hoje: string, esperada: string, dados: CaixaMes[], pagamentos: Pagamento[]) {
+  const prestador = indiceFreelancers(dados);
   const porTitulo = new Map<string, Pagamento[]>();
   for (const p of pagamentos) {
     const id = idMubiDe(p);
@@ -103,6 +105,8 @@ export function caixaDaEmpresa(ano: number, hoje: string, esperada: string, dado
       const baixas = linhas.map(l => {
         const ficha = porTitulo.get(l.id);
         if (!interno(l)) return { ...l, situacao: "Fora de pessoal" };
+        const vinculo = prestador(fonte, l, !!ficha?.length);
+        if (vinculo !== undefined) return { ...l, situacao: vinculo ? "Conferida" : "A conferir" };
         if (!ficha?.some(p => p.colaboradorId)) return { ...l, situacao: "Sem ficha" };
         const p = ficha[0];
         const exata = ficha.length === 1 && !d?.conflitos?.includes(l.id) && !ehManual(p) && !!p.statusErp && pagoNaFolha(p) &&

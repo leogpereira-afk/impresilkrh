@@ -1,3 +1,4 @@
+import { indiceFreelancers, verbaFreelancer, type VinculoFreelancer } from "./vinculosFreelancer";
 import type { Pagamento } from "@/data/types";
 import { competenciaPagto, ehManual, idMubiDe } from "./custos";
 import { pagoNaFolha } from "./folhaDiariaCobertura";
@@ -19,9 +20,9 @@ export type CaixaMes = {
   estado: string;
   rodada: string;
   caixa: boolean;
-  dados: { empresas?: CaixaPagina["empresas"]; outras?: MovimentoPessoal[]; copias?: number; conflitos?: string[]; ate: string; em: string; linhas: MovimentoAdicional[] } | null;
+  dados: { freelancers?: Record<string, VinculoFreelancer>; empresas?: CaixaPagina["empresas"]; outras?: MovimentoPessoal[]; copias?: number; conflitos?: string[]; ate: string; em: string; linhas: MovimentoAdicional[] } | null;
 };
-type Linha = MovimentoAdicional & { motivo: string; competencia: string | null; desligado?: boolean; detalhado?: boolean };
+type Linha = MovimentoAdicional & { prestador?: VinculoFreelancer; motivo: string; competencia: string | null; desligado?: boolean; detalhado?: boolean };
 
 export const motivosPendentes = {
   semTitulo: "Sem título no RH",
@@ -46,9 +47,9 @@ export function grupoPendencia(l: Linha): MotivoPendente | null {
 }
 
 export function filtrarAdicionais(
-  todas: Linha[], filtro: { mes?: string; verba?: Verba | ""; motivo?: MotivoPendente | ""; pendentes?: boolean },
+  todas: Linha[], filtro: { titulo?: string; mes?: string; verba?: Verba | ""; motivo?: MotivoPendente | ""; pendentes?: boolean },
 ) {
-  const recorte = todas.filter(l => (!filtro.mes || l.dia.startsWith(filtro.mes)) &&
+  const recorte = todas.filter(l => (!filtro.titulo || l.id === filtro.titulo) && (!filtro.mes || l.dia.startsWith(filtro.mes)) &&
     (!filtro.verba || l.verba === filtro.verba));
   const porMotivo = (Object.keys(motivosPendentes) as MotivoPendente[]).map(chave => ({
     chave, rotulo: motivosPendentes[chave],
@@ -116,6 +117,7 @@ export function apurarAdicionais(
   soDre: boolean,
   desligados: ReadonlySet<string> = new Set(),
 ) {
+  const prestador = indiceFreelancers(dados);
   const porTitulo = new Map<string, Pagamento[]>(), vistos = new Map<string, number>();
   for (const p of pagamentos) {
     const id = idMubiDe(p);
@@ -131,6 +133,12 @@ export function apurarAdicionais(
     const lido = !futuro && !!caixa && !empresaIncompleta;
     const linhas: Linha[] = (!lido ? [] : caixa.linhas).filter(l => !soDre || l.dre).map(original => {
       const fichas = porTitulo.get(original.id) ?? [];
+      const vinculo = prestador(fonte, original, fichas.length > 0);
+      if (vinculo !== undefined) {
+        return { ...original, verba: vinculo ? verbaFreelancer(original.codigo)! : original.verba,
+          prestador: vinculo ?? undefined, motivo: vinculo ? "" : "Conferir vínculo",
+          competencia: original.vencimento ? competenciaPagto(original.vencimento) : null };
+      }
       // Uma subconta renomeada da consulta só ganha o tipo da baixa já
       // conferida pelo título, valor, competência, datas e nome do plano.
       const conhecida = original.verba === "outra" && fichas.length === 1 &&

@@ -187,6 +187,12 @@ function Central({
     if (id && !lendo && id !== selecionado) trocarPessoa(id);
   }, [id, lendo, selecionado]);
   const pontos = useMemo(() => serieDaPessoa(principal, id, incluir), [principal, id, incluir]);
+  const outraBase = base === "baixa" ? "competencia" : "baixa";
+  const paralelo = useMemo(() => {
+    if (!id || oculto) return [];
+    const outroPeriodo = fonteAnalitica(fonte, outraBase, hoje, caixas, historico, () => "", {});
+    return serieDaPessoa(meses.map(m => outroPeriodo(m)), id);
+  }, [id, oculto, fonte, outraBase, hoje, caixas, historico, meses]);
   const alvo = criterio === "pessoa" ? (outro?.id ?? "") : id;
   const contrapontos = useMemo(() => serieDaPessoa(comparado, alvo, incluir), [comparado, alvo, incluir]);
   const mediaGrupo = useMemo(
@@ -720,7 +726,42 @@ function Central({
               )}
             </ul>
           </section>
+          <p className="text-sm text-slate-600">
+            {baseTexto} · {base === "baixa"
+              ? "O gráfico segue a data de baixa registrada. Salários e comissões podem entrar no mês seguinte."
+              : "O gráfico reúne os vencimentos do dia 16 do mês até o dia 15 do mês seguinte."}
+          </p>
           <GraficosPessoa meses={pontos} abrir={verExtrato} />
+          <details className="rounded-xl border border-slate-200 bg-white p-3">
+            <summary className="cursor-pointer font-semibold">Comparar pagamento e competência</summary>
+            <p className="my-2 text-sm">O mês de pagamento considera a baixa. A competência considera o vencimento entre o dia 16 e o dia 15 seguinte. Não some as colunas. O asterisco indica dados parciais.</p>
+            <div className="ip-scroll">
+              <table aria-label="Recebimentos por data e competência">
+                <thead><tr><th>Mês</th><th>Pago no mês</th><th>Competência (16 a 15)</th><th>O que muda de mês</th></tr></thead>
+                <tbody>
+                  {pontos.map((p,i) => {
+                    const caixa = base === "baixa" ? p : paralelo[i];
+                    const folha = base === "baixa" ? paralelo[i] : p;
+                    const fora = folha?.itens.filter(item => !item.encargo && item.p.pagoEm && item.p.pagoEm.slice(0,7) !== p.mes) ?? [];
+                    const anteriores = caixa?.itens.filter(item => !item.encargo && mesValido(item.p.competencia) && item.p.competencia !== p.mes) ?? [];
+                    return <tr key={p.mes}>
+                      <th>{compLabel(p.mes)}{(caixa?.parcial || folha?.parcial || problema || lendo) && " *"}</th>
+                      <td>{moeda(caixa?.pago ?? null)}</td><td>{moeda(folha?.pago ?? null)}</td>
+                      <td className="text-left">
+                        {anteriores.map((item,j) => <div key={"baixa"+j}>
+                          De {compLabel(item.p.competencia)} · {item.verba} · {moeda(item.valor)}
+                        </div>)}
+                        {fora.map((item,j) => <div key={"folha"+j}>
+                          Pago em {formatDate(item.p.pagoEm!)} · {item.verba} · {moeda(item.valor)}
+                        </div>)}
+                        {!anteriores.length && !fora.length && "—"}
+                      </td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </details>
           <div className="ip-row">
             <h3>
               <TableProperties size={16} />

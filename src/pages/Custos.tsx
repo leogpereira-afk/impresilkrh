@@ -172,6 +172,7 @@ export default function Custos() {
   const planoColecao = useColecao("planoContas");
   const classifColecao = useColecao("classificacaoCustos");
   const pagamentosColecao = useColecao("pagamentos");
+  const contratosFreelancer = useColecao("freelancers");
   const colaboradoresColecao = useColecao("colaboradores");
   const planoContas = planoColecao.items;
   const classificacaoCustos = classifColecao.items;
@@ -2518,7 +2519,8 @@ export default function Custos() {
             id: "adicionais",
             label: "Adicionais do ano",
             icon: <Coins className="h-4 w-4" />,
-            conteudo: <AdicionaisAno colaboradores={d.colaboradores} sessao={sessaoFinanceira} pagamentos={historicoEquipe} desligados={desligados} hoje={hojeFolha} ocupado={buscandoMubi || salvandoLote}
+            conteudo: <AdicionaisAno colaboradores={d.colaboradores}
+              contratos={!sessao.conferindoAcesso ? contratosFreelancer.items : undefined} sessao={sessaoFinanceira} pagamentos={historicoEquipe} desligados={desligados} hoje={hojeFolha} ocupado={buscandoMubi || salvandoLote}
               previaDosMeses={meses => {
                 setAba("sync");
                 void buscarHistorico(meses);

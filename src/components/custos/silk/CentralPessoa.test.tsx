@@ -236,6 +236,9 @@ it("as duas bases mudam a data usada, sem somar a comissão duas vezes", () => {
   abrir();
   escolher("Período da análise", "competencia");
   expect(indicador("pago")).toBe("R$ 160,00");
+  const duplo = div.querySelector('[aria-label="Recebimentos por data e competência"]')!;
+  expect([...duplo.querySelectorAll("td")].map(texto).slice(0,2)).toEqual(["R$ 150,00", "R$ 160,00"]);
+  expect(texto(duplo)).toContain("21/03/2028");
   escolher("Período da análise", "baixa");
   expect(indicador("pago")).toBe("R$ 150,00");
   clicar("Trimestre");

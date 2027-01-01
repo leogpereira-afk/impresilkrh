@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Avatar } from "@/components/ui/misc";
-import type { Colaborador, Pagamento } from "@/data/types";
+import { SincronizarCaixa, VincularFreelancer } from "./VincularFreelancer";
+import { verbaFreelancer } from "@/lib/vinculosFreelancer";
+import type { Colaborador, Pagamento, Freelancer } from "@/data/types";
 import { ehManual, idMubiDe } from "@/lib/custos";
 import { idDaPessoa } from "@/lib/identidade";
 import { ehSocio } from "@/lib/societario";
@@ -16,6 +18,7 @@ type Props = {
   sessao: string;
   pagamentos: Pagamento[];
   colaboradores?: Colaborador[];
+  contratos?: Freelancer[];
   desligados?: ReadonlySet<string>;
   hoje: string;
   ocupado: boolean;
@@ -52,6 +55,13 @@ function titulares(pagamentos: Pagamento[], colaboradores: Colaborador[]) {
   return porTitulo;
 }
 
+function NomePrestador({ contrato, historico }: { contrato?: Freelancer; historico: boolean }) {
+  if (!contrato) return <span>Freelancer · ficha indisponível</span>;
+  return <div>{contrato.nome} · ID {idDaPessoa(contrato) ?? "a conferir"}
+    <div className="text-xs text-teal-800">{historico ? "Freelancer · prestação histórica" : "Freelancer"}</div>
+  </div>;
+}
+
 function Titular({ pessoa }: { pessoa?: Colaborador }) {
   if (!pessoa) {
     return <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">Pessoa a conferir</span>;
@@ -68,12 +78,13 @@ function Titular({ pessoa }: { pessoa?: Colaborador }) {
   );
 }
 
-export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
+export function AdicionaisAno({ sessao, pagamentos, colaboradores, contratos, desligados, hoje, ocupado, conferir, previaDosMeses }: Props) {
   const atual = Math.max(2026, Number(hoje.slice(0, 4)));
   const [ano, mudarAno] = useState(atual);
   const [soDre, mudarDre] = useState(false);
   const [mes, filtrarMes] = useState("");
   const [verba, filtrarVerba] = useState<Verba | "">("");
+  const [titulo, filtrarTitulo] = useState("");
   const [pendentes, soPendentes] = useState(false);
   const [motivo, filtrarMotivo] = useState<MotivoPendente | "">("");
   const { dados, erro, lendo, atualizar } = useCaixaAno(ano, sessao);
@@ -86,13 +97,14 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
     soDre,
   ]);
   const porTitulo = useMemo(() => titulares(pagamentos, colaboradores ?? []), [pagamentos, colaboradores]);
+  const porContrato = useMemo(() => new Map(contratos?.map(c => [c.id,c])), [contratos]);
   const referencias = dados?.flatMap(m => m.controle ? [m.controle] : []) ?? [];
   const oficial = useMemo(()=>!soDre && dados?.some(d=>d.controle?.contas)
     ? caixaDaEmpresa(ano,hoje,diaDaRodada(),dados,[]) : null, [ano,hoje,dados,soDre]);
   const parcial = anoRh.lidos !== anoRh.previstos || anoRh.meses.some((m) => m.falhou || m.atualizando);
   const { linhas, porMotivo, total } = useMemo(
-    () => filtrarAdicionais(anoRh.linhas, { mes, verba, motivo, pendentes }),
-    [anoRh.linhas, mes, verba, motivo, pendentes],
+    () => filtrarAdicionais(anoRh.linhas, { mes, verba, motivo, pendentes, titulo }),
+    [anoRh.linhas, mes, verba, motivo, pendentes, titulo],
   );
   const competencias = [...new Set(linhas.flatMap(l =>
     l.motivo && l.competencia && l.competencia >= "2026-01" && l.competencia <= hoje.slice(0, 7) ? [l.competencia] : [],
@@ -124,6 +136,7 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
                 filtrarMes("");
                 filtrarVerba("");
                 filtrarMotivo("");
+                filtrarTitulo("");
                 mudarAno(Number(e.target.value));
               }}
             >
@@ -138,6 +151,8 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
               <option value="todos">Todas as baixas</option>
               <option value="dre">Somente as que compõem a DRE</option>
             </select>
+            {contratos && <SincronizarCaixa key={sessao + ano} ano={ano} atualizar={atualizar}
+              bloqueado={ocupado || lendo || !!dados?.some(m => m.estado !== "falha" && m.estado !== "concluida")} />}
             <button type="button" className="btn-outline" disabled={lendo} onClick={atualizar}>
               <RefreshCw className={"h-4 w-4 " + (lendo ? "animate-spin" : "")} /> Atualizar leitura
             </button>
@@ -280,6 +295,8 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
               <div id="titulos-adicionais" className={bloco + " scroll-mt-24"}>
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <h3 className="mr-auto font-semibold">Baixas por título ({linhas.length})</h3>
+                  <input className={seletor + " w-40"} type="search" inputMode="numeric" aria-label="Número do título"
+                    placeholder="Nº do título" value={titulo} onChange={e=>filtrarTitulo(e.target.value.trim())} />
                   <select
                     aria-label="Filtrar mês de pagamento"
                     className={seletor}
@@ -361,7 +378,15 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
                           {linhas.map((l) => (
                             <tr key={l.id + "-" + l.dia}>
                               <td className="text-left">
-                                <Titular pessoa={l.motivo ? undefined : porTitulo.get(l.id)} />
+                                {l.prestador
+                                  ? <NomePrestador contrato={porContrato.get(l.prestador.contrato)} historico={l.prestador.historico} />
+                                  : <Titular pessoa={l.motivo ? undefined : porTitulo.get(l.id)} />}
+                                {contratos && verbaFreelancer(l.codigo) && l.vencimento &&
+                                  (l.motivo === "Sem título na equipe" || l.motivo === "Verificar subconta") &&
+                                  <VincularFreelancer key={[sessao, l.id, l.dia, l.vencimento, l.codigo, l.centavos].join(":")}
+                                    contratos={contratos} linha={l} atualizar={atualizar}
+                                    bloqueado={ocupado || erro || lendo || !dados?.some(m =>
+                                      m.mes === l.dia.slice(0,7) && m.rodada === diaDaRodada() && m.estado === "concluida")} />}
                               </td>
                               <td className="text-left">{l.id}</td>
                               <td>{formatDate(l.dia)}</td>
@@ -373,7 +398,7 @@ export function AdicionaisAno({ sessao, pagamentos, colaboradores, desligados, h
                                 {l.motivo || (l.detalhado ? "Detalhado pelo Mubi" : "Conferido")}{l.motivo && l.desligado && " · Desligado"}
                               </td>
                               <td>
-                                {l.competencia && l.competencia >= "2026-01" && l.competencia <= hoje.slice(0, 7)
+                                {l.prestador ? "Já incluído no caixa" : l.competencia && l.competencia >= "2026-01" && l.competencia <= hoje.slice(0, 7)
                                   ? (
                                     <button
                                       type="button"

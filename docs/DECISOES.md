@@ -173,3 +173,11 @@ Registro por Codex em [Painel individual e verbas do ano](2026-12-31-individual.
 A direção pediu para manter o valor da conta 2.1.14 em revisão, mostrar as sete categorias separadas e atualizar as referências do Mubi. A composição vem do plano financeiro por pagamento da D-031. As categorias detalham a conta e ficam fora da soma das contas principais. A mudança preserva os títulos, os pagamentos e as fichas.
 
 Registro por Codex em [Categorias de adicionais no caixa](2026-12-31-categorias-caixa.md). Versão v48 do RH.
+
+## D-040 · 01/01/2027 · Vínculo de freelancer pelo título já pago
+
+A direção pediu “corrigir o rh pra vincular os pagamentos dos freelancers, sincronizar com o mubi” e “sem duplicar nada”. Atribuir a baixa do caixa à ficha do prestador após conferir a saída única. Preservar os pagamentos, a vigência e os acessos. Mantidas D-003 e D-005. Registro de Codex com base na conversa com a direção em [Competência e prestadores](2027-01-01-prestadores.md). Aplicação em Adicionais do ano.
+
+## Pendência da entrega de 01/01/2027
+
+- P-005 (publicação do Financeiro) · aberta por Codex em 01/01/2027 · Aguardar autorização para a migração e a tela de vínculos e comparação mensal.
