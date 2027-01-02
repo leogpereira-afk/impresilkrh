@@ -43,6 +43,7 @@ import {
 } from "@/lib/individualSilk";
 import { GraficosPessoa } from "./GraficosPessoa";
 import { ExtratoPessoa, MemoriaPessoa, moeda, type BaixarPessoa } from "./ExtratoPessoa";
+import { AtalhosPessoa } from "./AtalhosPessoa";
 import "./CentralPessoa.css";
 
 export type InicioIndividual = { id: string; comparar: boolean };
@@ -329,7 +330,7 @@ function Central({
   }
 
   const navegacao = (
-    <div className="ip-row">
+    <div className="ip-row ip-navegacao">
       <div className="ip-flex ip-view" role="group" aria-label="Visão de pessoas">
         <button onClick={voltar}>Equipe</button>
         <button aria-pressed={!comparar} onClick={() => mudarVisao(false)}>
@@ -426,7 +427,7 @@ function Central({
             foto={pessoa.fotoDataUrl?.startsWith("data:image/") ? pessoa.fotoDataUrl : undefined}
           />
           <div>
-            <h2>{nome(pessoa)}</h2>
+            <h2 aria-live="polite" aria-atomic="true">{nome(pessoa)}</h2>
             <div>
               {fonte.nomeCargo(pessoa) || "Sem cargo"} ·{" "}
               {pessoa.areaId ? fonte.nomeArea(pessoa.areaId) : "Sem área"} · {pessoa.setor || "Sem setor"}
@@ -439,16 +440,19 @@ function Central({
                 : tempoDeCasa(pessoa.dataAdmissao) + " de empresa"}
             </span>
           </div>
+          <span className="ip-posicao" aria-label="Posição na lista de funcionários">
+            {pos + 1} de {funcionarios.length}
+          </span>
         </header>
       )}
-      <div className="ip-tools">
+      <div className="ip-tools" data-periodo={modo}>
         <div className="ip-person">
           <button
-            aria-label="Funcionário anterior"
+            aria-label="Funcionário anterior" title="Funcionário anterior"
             disabled={pos < 1}
             onClick={() => trocarPessoa(funcionarios[pos - 1].id)}
           >
-            <ChevronLeft size={17} />
+            <ChevronLeft size={20} />
           </button>
           <select aria-label="Funcionário" value={id} disabled={!pessoa} onChange={(e) => trocarPessoa(e.target.value)}>
             {!pessoa && <option value="">Sem pessoas no período</option>}
@@ -459,11 +463,11 @@ function Central({
             ))}
           </select>
           <button
-            aria-label="Próximo funcionário"
+            aria-label="Próximo funcionário" title="Próximo funcionário"
             disabled={pos >= funcionarios.length - 1}
             onClick={() => trocarPessoa(funcionarios[pos + 1].id)}
           >
-            <ChevronRight size={17} />
+            <ChevronRight size={20} />
           </button>
         </div>
         <select
@@ -556,7 +560,8 @@ function Central({
         </p>
       ) : (
         <>
-          <div className="ip-row ip-caption">
+          <AtalhosPessoa comparar={comparar} />
+          <div className="ip-row ip-caption" data-secao-pessoa="resumo" tabIndex={-1}>
             <b>
               <CalendarDays size={16} />
               {titulo}
@@ -587,7 +592,7 @@ function Central({
             </button>
           </div>
           {comparar && (
-            <section className="ip-box">
+            <section className="ip-box" data-secao-pessoa="comparar" tabIndex={-1}>
               <div className="ip-row">
                 <h3>Comparativo individual</h3>
                 <div className="ip-flex">
@@ -670,7 +675,7 @@ function Central({
             </section>
           )}
 
-          <details className="ip-box ip-more">
+          <details className="ip-box ip-more" data-secao-pessoa="verbas">
             <summary>
               Ver todas as verbas, encargos e reservas <span>{chaves.length - 4} indicadores</span>
             </summary>
@@ -726,7 +731,7 @@ function Central({
               )}
             </ul>
           </section>
-          <p className="text-sm text-slate-600">
+          <p className="ip-base-graficos" data-secao-pessoa="graficos" tabIndex={-1}>
             {baseTexto} · {base === "baixa"
               ? "O gráfico segue a data de baixa registrada. Salários e comissões podem entrar no mês seguinte."
               : "O gráfico reúne os vencimentos do dia 16 do mês até o dia 15 do mês seguinte."}
@@ -735,7 +740,7 @@ function Central({
           <details className="rounded-xl border border-slate-200 bg-white p-3">
             <summary className="cursor-pointer font-semibold">Comparar pagamento e competência</summary>
             <p className="my-2 text-sm">O mês de pagamento considera a baixa. A competência considera o vencimento entre o dia 16 e o dia 15 seguinte. Não some as colunas. O asterisco indica dados parciais.</p>
-            <div className="ip-scroll">
+            <div className="ip-scroll ip-meses" tabIndex={0} aria-label="Pagamentos por mês e competência">
               <table aria-label="Recebimentos por data e competência">
                 <thead><tr><th>Mês</th><th>Pago no mês</th><th>Competência (16 a 15)</th><th>O que muda de mês</th></tr></thead>
                 <tbody>
@@ -762,14 +767,14 @@ function Central({
               </table>
             </div>
           </details>
-          <div className="ip-row">
+          <div className="ip-row" data-secao-pessoa="historico" tabIndex={-1}>
             <h3>
               <TableProperties size={16} />
               Histórico mensal
             </h3>
             <button onClick={() => verExtrato("")}>Ver extrato completo</button>
           </div>
-          <div className="ip-scroll">
+          <div className="ip-scroll ip-meses" tabIndex={0} aria-label="Valores do histórico mensal">
             <table>
               <thead>
                 <tr>
@@ -805,7 +810,7 @@ function Central({
               </tbody>
             </table>
           </div>
-          <div ref={extrato} className="ip-target">
+          <div ref={extrato} className="ip-target" data-secao-pessoa="extrato">
             <ExtratoPessoa
               key={[id, base, ...meses, foco.n].join("|")}
               pontos={pontos}

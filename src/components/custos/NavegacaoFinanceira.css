@@ -1,0 +1,110 @@
+/* Apenas a tela financeira. O PDF preserva o fluxo original. */
+@media screen {
+  .silk-faixa.gc-head .silk-acoes {gap: 12px}
+  .silk-faixa.gc-head .fin-atalhos button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 7px 12px; font-weight: 600; font-size: 13px;
+  }
+  .silk-faixa.gc-head .fin-atalhos button:hover {background: #ffffff24}
+  .silk-faixa.gc-head .silk-acoes select {min-height: 44px; min-width: 0}
+  .silk-faixa.gc-head .silk-acoes label {color: #d9eaf4; font-weight: 550}
+  .gc {container: gestao / inline-size}
+  .gc > .gc-principal {
+    display: grid; grid-template-columns: repeat(6,minmax(0,1fr));
+    gap: 4px; overflow: visible; box-shadow: 0 3px 10px #102e490d;
+  }
+  .gc .gc-principal button {
+    min-height: 44px; padding: 6px; white-space: normal;
+    line-height: 1.25; overflow-wrap: anywhere;
+  }
+  .gc .gc-principal [aria-pressed="true"] {box-shadow: inset 0 -3px #22b3a1}
+  .gc > .gc-controles, .gc > .gc-filtros {
+    padding: 11px 13px; border: 1px solid var(--border);
+    border-radius: 13px; background: var(--surface, white);
+  }
+  .gc .gc-field {font-size: 12px; gap: 5px}
+  .gc .gc-controles :is(button,select), .gc .gc-filtros select,
+  .gc .gc-analise button {min-height: 44px}
+  .gc .gc-controles .gc-outline {white-space: normal; line-height: 1.25}
+  .gc .gc-controles .gc-outline[aria-expanded="true"] {
+    background: #e5f5f1; color: #095e59; border-color: #83bcb2;
+  }
+  .gc > .gc-filtros {margin-top: -9px; background: #eef5fa}
+  .gc-pessoas-topo {display: flex; align-items: center; justify-content: space-between; gap: 7px}
+  .gc-pessoas-topo > button {min-height: 44px; min-width: 44px; color: #17536c}
+  .gc .gc-pessoas-topo > .gc-outline svg {display: block}
+  .gc input[aria-label="Buscar pessoa na lista"] {min-height: 44px}
+  .gc .gc-analise {border: 1px solid var(--border); gap: 4px; padding: 4px; border-radius: 12px}
+  .gc .gc-analise button {font-size: 13px; border-radius: 8px; font-weight: 550}
+  .gc .gc-analise button[aria-pressed=true] {background: var(--ink); color: white}
+  .gc > .gc-faixa {font-size: 13px; gap: 6px 14px}
+  .gc .gc-faixa > span {
+    padding: 6px 10px; border-radius: 8px; font-weight: 600;
+    background: #e2f6ef; color: #08635b; font-size: 12px;
+  }
+  .gc .gc-faixa[data-parcial=true] > span {background: #fff4db; color: #805014}
+  .gc > .gc-kpis button {grid-template-rows: auto 1fr auto; align-items: center}
+  .gc > .gc-kpis b {font-variant-numeric: tabular-nums}
+  .sf.sf-main:not(.sf-focus) .sf-mobile-nav {
+    background: var(--sf-paper); border: 1px solid var(--sf-line);
+    padding: 6px 9px; border-radius: 12px;
+  }
+  .sf.sf-main .sf-nav button, .sf.sf-main .sf-mobile-nav select {min-height: 44px}
+  .sf.sf-main .sf-nav button[aria-current] {box-shadow: inset 0 -3px #22b3a1}
+  .dark .gc :is(.gc-principal,.gc-controles,.gc-filtros,.gc-analise) {
+    background: #142637; border-color: #344d61; --mut: #c0cfdf;
+  }
+  .dark .gc .gc-principal button:hover:not([aria-pressed=true]),
+  .dark .gc .gc-analise button:hover:not([aria-pressed=true]) {background: #263e54}
+  .dark .gc :is(.gc-principal,.gc-analise) button[aria-pressed=true] {background: #255d7e}
+  .dark .gc .gc-faixa, .dark .gc .gc-faixa strong {color: #e1edf7}
+  .dark .gc .gc-controles .gc-link {color: #a2d3ff}
+}
+@media screen and (min-height: 580px) {
+  .gc > .gc-principal, .sf.sf-main:not(.sf-focus) > :is(.sf-mobile-nav,.sf-nav) {
+    position: sticky; top: -1rem; z-index: 12; box-shadow: 0 5px 12px #102e4914;
+  }
+  #conteudo-rh:has(.gc-principal) {scroll-padding-top: 122px}
+  #conteudo-rh:has(.sf-main:not(.sf-focus)) {scroll-padding-top: 165px}
+}
+@container gestao (max-width: 875px) {
+  .gc > .gc-principal {grid-template-columns: repeat(3,minmax(0,1fr))}
+  .gc > .gc-controles, .gc > .gc-filtros {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px}
+  .gc .gc-controles .gc-field:first-child {grid-column: auto}
+  .gc .gc-filtros .gc-field:nth-child(3) {grid-column: 1/-1}
+  .gc .gc-controles .gc-link {grid-column: 1/-1; justify-content: center}
+}
+@container gestao (max-width: 510px) {
+  .gc > .gc-principal {gap: 3px; padding: 4px}
+  .gc .gc-principal button {font-size: 12px; flex-direction: column; gap: 3px; padding: 5px 1px}
+  .gc-pessoas-topo:has(.gc-analise) > button span {display: none}
+  .gc-pessoas-topo:has(.gc-analise) > button {padding: 6px}
+  .gc .gc-analise {flex: 1; justify-self: stretch; display: grid; grid-template-columns: repeat(3,minmax(0,1fr))}
+  .gc .gc-analise button {padding: 4px 2px; font-size: 12px}
+  .gc > .gc-controles, .gc > .gc-filtros {padding: 9px}
+  .gc .gc-controles .gc-field:nth-child(-n+2) {grid-column: 1/-1}
+  .gc .gc-controles .gc-outline {gap: 4px; padding-inline: 4px}
+}
+@media screen and (max-width: 920px) {
+  .silk-faixa.gc-head .silk-acoes {width: 100%; gap: 8px}
+  .silk-faixa.gc-head .silk-acoes label {flex: 1 1 275px; min-width: 0}
+  .silk-faixa.gc-head .silk-acoes label select {flex: 1; width: 100%}
+}
+@media screen and (max-width: 560px) {
+  .silk-faixa.gc-head {padding: 12px; gap: 8px}
+  .silk-faixa.gc-head .silk-imagem {width: 38px; height: 43px}
+  .silk-faixa.gc-head .silk-texto {flex-basis: calc(100% - 50px)}
+  .silk-faixa.gc-head .silk-acoes .fin-atalhos {flex: 1 1 100%; display: flex; gap: 5px}
+  .silk-faixa.gc-head .fin-atalhos button {flex: 1; font-size: 12px; padding: 5px; gap: 4px}
+  .silk-faixa.gc-head .silk-acoes label {gap: 6px; font-size: 11px}
+  .silk-faixa.gc-head .silk-acoes select {padding-inline: 6px; font-size: 12px}
+  .silk-faixa.gc-head:has(.fin-atalhos button:only-child) {
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto;
+  }
+  .silk-faixa.gc-head:has(.fin-atalhos button:only-child) .silk-acoes {display: contents}
+  .silk-faixa.gc-head:has(.fin-atalhos button:only-child) label {grid-column: 1/-1}
+  .silk-faixa.gc-head .fin-atalhos button:only-child {max-width: 100px; line-height: 1.15}
+  .silk-faixa.gc-head .fin-atalhos button:only-child svg {display: none}
+  .silk-faixa.gc-head .silk-texto h1 {font-size: 17px}
+  .silk-faixa.gc-head .silk-contexto {font-size: 9px; letter-spacing: 0.04em}
+}

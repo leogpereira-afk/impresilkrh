@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { Tabs } from "@/components/ui/tabs";
-import { BarraFinanceira } from "./BarraFinanceira";
+import { AbasFinanceiras, BarraFinanceira } from "./BarraFinanceira";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,7 +13,7 @@ it("agrupa só o resumo e as abas, preservando os controles, as âncoras e a nav
   const root = createRoot(el);
   try {
     act(() => root.render(<Tabs
-      envolverAbas={(lista) => <BarraFinanceira aba="a"><section>Resumo do mês</section>{lista}</BarraFinanceira>}
+      envolverAbas={(lista) => <BarraFinanceira aba="a"><section>Resumo do mês</section><AbasFinanceiras>{lista}</AbasFinanceiras></BarraFinanceira>}
       antesDoPainel={<div>Seletor de mês</div>}
       abas={[{ id: "a", label: "Folha", conteudo: "Detalhes" }, { id: "b", label: "Relatórios", conteudo: "Lista" }]}
     />));
@@ -32,4 +32,34 @@ it("agrupa só o resumo e as abas, preservando os controles, as âncoras e a nav
     el.remove();
   }
   expect(el.style.getPropertyValue("--rh-altura-financeiro")).toBe("");
+});
+
+it("rolar a faixa não muda a aba nem o conteúdo da consulta", () => {
+  const el = document.createElement("div");
+  const root = createRoot(el);
+  try {
+    act(() => root.render(<Tabs
+      envolverAbas={lista => <AbasFinanceiras>{lista}</AbasFinanceiras>}
+      abas={[{ id: "a", label: "Folha", conteudo: "Consulta" }, { id: "b", label: "Despesas", conteudo: "Lista" }]}
+    />));
+    const lista = el.querySelector<HTMLElement>('[role="tablist"]')!;
+    const faixa = el.querySelector<HTMLElement>(".fin-abas")!;
+    Object.defineProperty(faixa, "clientWidth", { value: 300 });
+    Object.defineProperties(lista, { scrollWidth: { value: 530 }, clientWidth: { value: 200 } });
+    const atualizar = () => act(() => { lista.dispatchEvent(new Event("scroll")); });
+    atualizar();
+    const esquerda = el.querySelector<HTMLButtonElement>('[aria-label="Mostrar abas à esquerda"]')!;
+    const direita = el.querySelector<HTMLButtonElement>('[aria-label="Mostrar abas à direita"]')!;
+    expect(esquerda.disabled).toBe(true);
+    act(() => direita.click());
+    atualizar();
+    expect(lista.scrollLeft).toBeGreaterThan(0);
+    expect(esquerda.disabled).toBe(false);
+    act(() => esquerda.click());
+    atualizar();
+    expect(lista.scrollLeft).toBe(0);
+    expect(el.querySelector('[role="tabpanel"]')?.textContent).toBe("Consulta");
+  } finally {
+    act(() => root.unmount());
+  }
 });

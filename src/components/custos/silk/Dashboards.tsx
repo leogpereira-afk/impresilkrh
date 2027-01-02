@@ -1,3 +1,4 @@
+import { useInicioFinanceiro } from "../NavegacaoFinanceira";
 import { CentralPessoa, type InicioIndividual } from "./CentralPessoa";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -187,6 +188,7 @@ function Central({
 }: Props) {
   const [individual,verIndividual]=useState<InicioIndividual>();
   const [modo, mudar] = useState<Modo>("Executivo");
+  const painel = useInicioFinanceiro(modo, !!individual);
   // Abrir o mês de pagamento quando houver baixas datadas. Competências
   // históricas sem data de baixa continuam acessíveis já na primeira leitura.
   const [base, trocar] = useState<Base>(() => fonte.pagamentos.some(p =>
@@ -783,7 +785,7 @@ function Central({
     ? competenciaLabel(anterior[0].mes) + (anterior.length > 1 ? " a " + competenciaLabel(antFim) : "")
     : "Sem histórico";
   return (
-    <div className={"sf sf-main" + (retrato ? " sf-focus" : "")}>
+    <div ref={painel} className={"sf sf-main" + (retrato ? " sf-focus" : "")}>
       <header className="sf-header">
         <div>
           <div className="sf-tag">

@@ -286,3 +286,40 @@ it("exporta somente os registros do extrato filtrado", () => {
   expect(rel.linhas).toHaveLength(1);
   expect(rel.linhas[0]).toContain(5);
 });
+
+it("os atalhos abrem a seção sem perder a pessoa, os valores, o período ou a verba do extrato", () => {
+  abrir();
+  clicar("Ano completo");
+  const total = indicador("realizado");
+  escolher("Verba do extrato", "Bonificações");
+  const nav = div.querySelector("nav.ip-atalhos")!;
+  const ir = (alvo: string) => act(() => [...nav.querySelectorAll("button")].find(b => texto(b) === alvo)!.click());
+  for (const nome of ["Verbas", "Gráficos", "Histórico", "Extrato"]) ir(nome);
+  expect(div.querySelector("details.ip-more")?.hasAttribute("open")).toBe(true);
+  expect(document.activeElement).toBe(div.querySelector(".ip-extrato"));
+  expect(div.querySelector<HTMLSelectElement>('[aria-label="Verba do extrato"]')!.value).toBe("Bonificações");
+  ir("Início");
+  expect(document.activeElement).toBe(botao("Individual"));
+  expect(indicador("realizado")).toBe(total);
+  expect(botao("Ano completo").getAttribute("aria-pressed")).toBe("true");
+  expect(div.querySelector<HTMLSelectElement>('select[aria-label="Funcionário"]')!.value).toBe("a");
+  expect(exportarSilk).not.toHaveBeenCalled();
+});
+
+it("oferece comparativo só na visão correspondente e remove atalhos e posição ao ocultar", () => {
+  abrir();
+  expect(div.querySelector(".ip-atalhos")?.textContent).not.toContain("Comparativo");
+  clicar("Comparar");
+  const seletor = div.querySelector<HTMLSelectElement>(".ip-atalhos select")!;
+  act(() => {
+    seletor.value = "comparar";
+    seletor.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(document.activeElement).toBe(div.querySelector('[data-secao-pessoa="comparar"]'));
+  expect(seletor.value).toBe("");
+  expect(texto(div.querySelector(".ip-posicao")!)).toBe("1 de 2");
+  clicar("Próximo funcionário");
+  expect(texto(div.querySelector(".ip-posicao")!)).toBe("2 de 2");
+  clicar("Ocultar valores");
+  expect(div.querySelector(".ip-atalhos, .ip-posicao, .ip-profile")).toBeNull();
+});
