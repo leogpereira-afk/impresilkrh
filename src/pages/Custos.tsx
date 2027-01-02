@@ -4,6 +4,7 @@ import { competenciasRevisao, lerDecisoes, revisarTitulos, type Decisoes } from 
 import { selecionarBaixas, previaVinculos, titulosDaPrevia } from "@/lib/vinculosCaixa";
 import { useCaixaAno } from "@/lib/useConsultaFolha";
 import { caixaDaEmpresa } from "@/lib/caixaEmpresa";
+import { CabecalhoFinanceiro } from "@/components/custos/NavegacaoFinanceira";
 import { GestaoCustos } from "@/components/custos/GestaoCustos";
 import { rateioGestao } from "@/lib/rateioGestao";
 import type { FonteGestao } from "@/lib/gestaoCustos";
@@ -70,7 +71,7 @@ import { ehSocio } from "@/lib/societario";
 import { faltasDoMes, pagosForaDoQuadro, quadroDoMes, quantosNoQuadro } from "@/lib/quadroNoMes";
 import { emAndamento, motivosDaConsulta, situacaoDiaria } from "@/lib/folhaDiaria";
 import { useFolhaAutomatica } from "@/lib/useFolhaAutomatica";
-import { BarraFinanceira } from "@/components/custos/BarraFinanceira";
+import { AbasFinanceiras, BarraFinanceira } from "@/components/custos/BarraFinanceira";
 import { ResumoAutomatico } from "@/components/custos/ResumoAutomatico";
 import { obterSessao, useSessao } from "@/lib/session";
 import { contratoDaFicha } from "@/lib/contratoFolha";
@@ -1843,26 +1844,8 @@ export default function Custos() {
 
   return (
     <div>
-      <PageHeader
-        title="Financeiro do RH"
-        className="gc-head"
-      >
-        {sessaoFinanceira && aba !== "dashboards" && !reuniao && <button className="btn-secondary" onClick={()=>setAba("dashboards")}>Dashboards</button>}
-        <label>Área financeira
-          <select value={aba} disabled={(aba === "gestao" || aba === "dashboards") && reuniao} onChange={e=>setAba(e.target.value)}>
-            <option value="gestao">Painel de gestão</option>
-            {sessaoFinanceira && <option value="dashboards">Dashboards</option>}
-            <option value="global">Caixa e folha</option>
-            <option value="custos">Por pessoa</option>
-            <option value="adicionais">Adicionais do ano</option>
-            <option value="encargos">Reservas estimadas</option>
-            {ehMaster(sessao) && <option value="societarias">Pagamentos societários</option>}
-            <option value="relatorios">Relatórios financeiros</option>
-            <option value="sync">Importação e conferência</option>
-            <option value="viagens">Viagens e diárias</option>
-          </select>
-        </label>
-      </PageHeader>
+      <CabecalhoFinanceiro aba={aba} dashboards={!!sessaoFinanceira} master={ehMaster(sessao)}
+        reuniao={reuniao} abrir={setAba} />
 
       {avisoLeitura}
 
@@ -1929,7 +1912,7 @@ export default function Custos() {
                 esperada={esperada} inicial={aguardando || !diaria} falha={semSituacao || leitura.estado === "erro"}
                 parcial={parcial} antesDaJanela={antesDaJanela} onAbrirTotal={abrirPagoDaFolha} />
             )}
-            {lista}
+            <AbasFinanceiras>{lista}</AbasFinanceiras>
           </BarraFinanceira>
         )}
         ativa={aba}

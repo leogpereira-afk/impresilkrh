@@ -185,3 +185,9 @@ A direção pediu “corrigir o rh pra vincular os pagamentos dos freelancers, s
 ## D-041 · 01/01/2027 · Publicação da versão 49
 
 A direção autorizou “pode subir a v49 completa no servidor e na tela sincronizar com o mubi”. Encerra a P-005. A autorização abrange a migração de vínculos, a tela e a consulta de caixa. A auditoria preserva os títulos e os pagamentos. Mantida a D-005. Fonte desta decisão registrada por Codex na conversa de implantação do Financeiro do RH.
+
+## D-042 · 02/01/2027 · Navegação do Financeiro do RH
+
+A direção pediu para melhorar a navegação e a disposição das informações, preservando o conteúdo. Respondeu “SUBIR” à pergunta sobre a publicação da versão 50. A autorização abrange a interface do Financeiro do RH. Permanecem as regras de cálculo, acesso, identificação, gravação e sincronização.
+
+Registro por Codex a partir da conversa da entrega. Aplicação em Custos e nos componentes financeiros. Ver [Navegação do Financeiro](2027-01-02-navegacao-financeira.md).

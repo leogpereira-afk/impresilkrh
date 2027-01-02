@@ -58,3 +58,16 @@
   .rh-barra-financeira [role="status"] p {margin: 0}
   .rh-app .rh-barra-financeira .rh-tabs {padding: 1px 4px}
 }
+
+@media screen {
+  .fin-abas {display: flex; align-items: center; gap: 5px; min-width: 0}
+  .fin-abas > .rh-tabs {flex: 1; min-width: 0}
+  .fin-abas > button {
+    display: grid; place-items: center; flex: 0 0 44px; min-height: 44px;
+    border-radius: 11px; border: 1px solid var(--rh-icone-borda, #ccd9e3);
+    color: #0c6967; background: #e2f6ef;
+  }
+  .fin-abas > button:disabled {opacity: .42}
+  .fin-abas > button:enabled:hover {background: #146967; color: #fff}
+  .fin-abas > button:focus-visible {outline: 3px solid #5296d8; outline-offset: 1px}
+}

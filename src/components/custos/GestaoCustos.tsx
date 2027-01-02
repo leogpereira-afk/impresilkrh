@@ -1,8 +1,8 @@
 import { comVerbasDasFichas } from "./adicionaisCaixa";
 import { TotalEmpresa } from "./TotalEmpresa";
 import type { InicioIndividual } from "./silk/CentralPessoa";
-import { lazy, Suspense, useMemo, useState } from "react";
-import { Activity, ArrowLeft, ArrowUpRight, BarChart3, Building2, ChevronRight, CircleAlert, Eye, EyeOff, GitCompareArrows, LayoutDashboard, SlidersHorizontal, Users, Wallet } from "lucide-react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Activity, ArrowLeft, ArrowUpRight, BarChart3, Building2, ChevronRight, CircleAlert, Eye, EyeOff, GitCompareArrows, LayoutDashboard, Search, SlidersHorizontal, Users, Wallet } from "lucide-react";
 import type { Colaborador, Pagamento } from "@/data/types";
 import { compLabel, compLabelLongo, idMubiDe } from "@/lib/custos";
 import { idDaPessoa } from "@/lib/identidade";
@@ -18,6 +18,7 @@ import { Avatar } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { CompararGestao } from "./CompararGestao";
 import "./GestaoCustos.css";
+import { useInicioFinanceiro } from "./NavegacaoFinanceira";
 
 const CentralPessoa = lazy(() => import("./silk/CentralPessoa").then(m=>({default:m.CentralPessoa})));
 const paginas = [
@@ -130,6 +131,7 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
   const [baseData,setBaseData]=useState<Base>("baixa");
   const [individual,verIndividual]=useState<InicioIndividual>();
   const [pag,setPag]=useState(() => Math.max(0, ["resumo","setores","pessoas","comparativos","evolucao","auditoria"].indexOf(visaoInicial ?? "")));
+  const painel = useInicioFinanceiro(pag, !!individual);
   const [f,setF]=useState(semFiltros);
   const [dim,setDim]=useState<Dim>(visaoInicial === "setores" ? "setores" : "areas");
   const [local,setLocal]=useState(false);
@@ -141,6 +143,36 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
   const [foco,detalhe]=useState<{mes:string;grupo?:string;pessoa?:string;dim?:Dim;titulo?:string;rubrica?:Rubrica;quadro?:"todos"|"pagos"|"faltas"}>();
   const brl:Dinheiro=n=>olho?"••••":n==null?"—":formatBRL(n);
   const [busca,buscar]=useState("");
+  const campoBusca = useRef<HTMLInputElement>(null);
+  const tabela = useRef<HTMLElement>(null);
+  const retorno = useRef<{ topo: number; esquerda: number; botao?: string }>();
+  function buscarNaEquipe() {
+    campoBusca.current?.focus({ preventScroll: true });
+    campoBusca.current?.scrollIntoView?.({ block: "start", behavior: "instant" });
+  }
+  function abrirNaLista(id: string) {
+    const lista = tabela.current?.querySelector<HTMLElement>(".gc-over");
+    if (lista) {
+      const botao = lista.querySelector("button:focus");
+      retorno.current = { topo: lista.scrollTop, esquerda: lista.scrollLeft,
+        botao: botao?.getAttribute("aria-label") || botao?.textContent || undefined };
+    }
+    mostrar(id);
+  }
+  useLayoutEffect(() => {
+    if (individual || !retorno.current) return;
+    const anterior = retorno.current;
+    retorno.current = undefined;
+    const lista = tabela.current?.querySelector<HTMLElement>(".gc-over");
+    if (!lista) return;
+    lista.scrollTop = anterior.topo;
+    lista.scrollLeft = anterior.esquerda;
+    const botao = anterior.botao && Array.from(lista.querySelectorAll("button")).find(
+      b => (b.getAttribute("aria-label") || b.textContent) === anterior.botao,
+    );
+    (botao || campoBusca.current)?.focus({ preventScroll: true });
+    tabela.current?.scrollIntoView?.({ block: "start", behavior: "instant" });
+  }, [individual]);
   const ano=Number(comp.slice(0,4));
   const consulta=useCaixaAno(ano,sessao);
   const caixaAnterior=useCaixaAno(ano-1,sessao);
@@ -201,7 +233,7 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
   const quadroPagos=mes.quadro-mes.faltas;
   const operacao=(key:string)=>{if(!olho)abrirAba(key)};
   const tituloMes=compLabelLongo(comp);
-  const faixa=<div className="gc-row gc-between"><div><strong>{tituloMes}</strong> · {baseData==="baixa"?"Pagamentos":"Vencimentos"} de {formatDate(janela.inicio)} a {formatDate(janela.fim)}</div>
+  const faixa=<div className="gc-row gc-between gc-faixa" data-parcial={mes.parcial}><div><strong>{tituloMes}</strong> · {baseData==="baixa"?"Pagamentos":"Vencimentos"} de {formatDate(janela.inicio)} a {formatDate(janela.fim)}</div>
     <span>{mes.parcial?"Base parcial":"Base conferida"} · {quadroPagos} de {mes.quadro} com baixa no quadro{mes.fora>0?" · "+mes.fora+" fora do quadro":""}</span></div>;
   const autoriza=sessao.startsWith("ADMIN_RH:");
   function mostrar(id:string,comparar=false){detalhe(undefined);verIndividual({id,comparar})}
@@ -211,14 +243,20 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
       primeiro={[...competencias].sort()[0]||comp} hoje={hoje} fonte={origem} historico={historico}
       atual={consulta} anterior={caixaAnterior} base={baseData} oculto={olho} ocultar={ocultar} falha={falha||leitura!=="pronta"}/>
   </Suspense>;
-  return <div className="gc">
-    <div className="gc-nav">{paginas.map(([rotulo,Icon],i)=><button type="button" key={rotulo} aria-pressed={pag===i} onClick={()=>{ if (i===1 && pag!==1) setDim("setores"); setPag(i); }}><Icon size={16}/>{rotulo}</button>)}</div>
-    {pag===2&&autoriza&&!olho&&<div className="gc-toggle gc-analise" role="group" aria-label="Visão de pessoas">
-      <button type="button" aria-pressed="true">Equipe</button>
-      <button type="button" disabled={!primeira} onClick={()=>primeira&&mostrar(primeira)}>Individual</button>
-      <button type="button" disabled={!primeira} onClick={()=>primeira&&mostrar(primeira,true)}>Comparar</button>
+  return <div className="gc" ref={painel}>
+    <nav className="gc-nav gc-principal" aria-label="Visões do painel de gestão">{paginas.map(([rotulo,Icon],i)=><button type="button" key={rotulo} aria-pressed={pag===i} onClick={()=>{ if (i===1 && pag!==1) setDim("setores"); setPag(i); }}><Icon size={16}/>{rotulo}</button>)}</nav>
+    {pag === 2 && <div className="gc-pessoas-topo">
+      {autoriza && !olho && <div className="gc-toggle gc-analise" role="group" aria-label="Visão de pessoas">
+        <button type="button" aria-pressed="true">Equipe</button>
+        <button type="button" disabled={!primeira} onClick={()=>primeira&&mostrar(primeira)}>Individual</button>
+        <button type="button" disabled={!primeira} onClick={()=>primeira&&mostrar(primeira,true)}>Comparar</button>
+      </div>}
+      <button type="button" className="gc-outline no-print" onClick={buscarNaEquipe}
+        aria-label="Buscar por nome ou ID" title="Buscar por nome ou ID">
+        <Search size={17} /><span>Buscar por nome ou ID</span>
+      </button>
     </div>}
-    <div className="gc-controles">
+    <div className="gc-controles" role="group" aria-label="Filtros do painel de gestão">
       <Seletor label="Período" value={baseData} options={[["baixa","Data de pagamento"],["competencia","Competência · 16 a 15"]]} onChange={v=>{setBaseData(v as Base);detalhe(undefined)}}/>
       <Seletor label={baseData==="baixa"?"Mês":"Competência"} options={[...competencias].reverse().map(m=>[m,compLabelLongo(m)])} value={comp} onChange={v=>{escolher(v);if(de>v)inicio("");if(ref>=v)referencia("")}}/>
       <Seletor label="Área" options={opcoes("area","Todas as áreas")} value={f.area} onChange={v=>filtro("area",v)}/>
@@ -322,10 +360,10 @@ export function GestaoCustos({visaoInicial,verAdicionais,reuniao,aoOcultar,fonte
           </tr>})}</tbody></table></div>
       <p className="gc-info">A média estimada do quadro exige estimativa de todos os integrantes. Quem recebeu fora do quadro entra no pago. Rateio calculado com o divisor original da empresa ({mes.divisor}), sem redistribuição ao filtrar.</p>
     </section>}
-    {pag===2&&<section className="gc-card"><div className="gc-row gc-between"><h3>Pessoas · {visivel.length}</h3>
-      <input value={busca} placeholder="Nome ou ID" aria-label="Buscar pessoa na lista" onChange={e=>buscar(e.target.value)}/></div>
+    {pag===2&&<section className="gc-card" ref={tabela}><div className="gc-row gc-between"><h3>Pessoas · {visivel.length}</h3>
+      <input ref={campoBusca} value={busca} placeholder="Nome ou ID" aria-label="Buscar pessoa na lista" onChange={e=>buscar(e.target.value)}/></div>
       <p className="gc-sub">{autoriza&&!olho?"Abra a foto ou o nome para explorar o histórico individual.":"Abra o nome para ver cada pagamento."} O 13º e os adicionais já fazem parte do pago. O realizado inclui encargos e rateio confirmados.</p>
-      <Lista linhas={visivel} brl={brl} abrir={pessoa} painel={autoriza&&!olho?mostrar:undefined}/></section>}
+      <Lista linhas={visivel} brl={brl} abrir={pessoa} painel={autoriza&&!olho?abrirNaLista:undefined}/></section>}
     {pag===3&&<CompararGestao mes={mes} serie={serie.slice(-12)} ocultar={olho} abrirPessoa={pessoa}/>}
     {pag===4&&<>
       <section className="gc-card">

@@ -415,3 +415,13 @@ it("separa o acumulado até o mês selecionado da soma anual e indica lacunas",(
   clicar("Histórico");
   expect(linhas()[1]).toContain("Indisponível");
 });
+
+it("o atalho de busca foca a lista filtrada sem abrir ou alterar ficha", () => {
+  clicar("Pessoas");
+  selecionar("Setor", "Corte");
+  const antes = linhas();
+  clicar("Buscar por nome ou ID");
+  expect(document.activeElement).toBe(div.querySelector('[aria-label="Buscar pessoa na lista"]'));
+  expect(linhas()).toEqual(antes);
+  expect(abrirFicha).not.toHaveBeenCalled();
+});
